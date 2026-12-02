@@ -1,0 +1,7 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {parseAtlas,atlasGeometry,atlasRect,atlasMarker} from '../packages/map-engine/src/atlas';
+const region={id:'l02_garbage',image:'/maps/atlas/l02_garbage.webp',preview:'/maps/atlas/l02_garbage-preview.webp',width:2048,height:2048,bounds:[-370,-422,370,327.866848],globalRect:[369,1776,573,1980],calibration:'candidate'};
+const fixture={schema:2,global:{image:'/maps/atlas/global.webp',width:4096,height:8192,bounds:[0,0,1024,2634]},maps:{l02_garbage:region},unavailable:{fake_start:'No map'}};
+test('global logical canvas independent of DDS dimensions',()=>{const a=parseAtlas(fixture);assert.equal(atlasGeometry(a).height,2634);assert.deepEqual(atlasRect(a,a.maps.l02_garbage),{x:369,y:1776,width:204,height:204});});
+test('project actual Garbage sample into atlas',()=>{const a=parseAtlas(fixture),p=atlasMarker(a,a.maps.l02_garbage,95.55011,170.39049,0,1)!;assert.ok(p.inside);assert.ok(Math.abs(p.x-(369+204*(95.55011+370)/740))<1e-9);assert.ok(Math.abs(p.y-(1776+204*(327.866848-170.39049)/749.866848))<1e-9);assert.equal(p.angle,0);});
+test('insets do not pretend to have global location; reject foreign asset',()=>{const a=parseAtlas({...fixture,maps:{l02_garbage:{...region,preview:null,globalRect:[1,1,2,2]}}});assert.equal(atlasMarker(a,a.maps.l02_garbage,0,0,1,0),null);assert.throws(()=>parseAtlas({...fixture,maps:{l02_garbage:{...region,preview:'https://example.com/x'}}}));});

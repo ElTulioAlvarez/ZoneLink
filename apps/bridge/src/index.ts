@@ -1,39 +1,68 @@
 import http from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { resolve,extname,sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Reader } from './reader.ts';
+import {PORT,lanAddress,newSecrets,accessKind,hasSession,validCode,originAllowed} from './lan.ts';
+import {fromAcceptLanguage,supportedLocale,translator} from '../../../packages/i18n/src/index.ts';
+import {loginPage} from './login.ts';
 import type { LiveMessage } from '../../../packages/protocol/src/index.ts';
 const dir=process.env.ZONELINK_APPDATA || 'E:\\GAMMA\\Anomaly\\appdata';
-const port=7410, host='127.0.0.1';
+const lan=lanAddress(process.env.ZONELINK_LAN_IP),host='127.0.0.1';
+const secrets=newSecrets(),dist=fileURLToPath(new URL('../../pda-web/dist/',import.meta.url));
 const reader=new Reader(dir);
 const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz});
-const server=http.createServer((req,res)=>{
-  let p:string; try {p=new URL(req.url||'/',`http://${host}`).pathname;} catch {res.writeHead(400).end();return;}
-  if(req.method!=='GET'||!['/','/api/status','/api/live'].includes(p)){res.writeHead(404).end();return;}
-  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-  res.end(JSON.stringify(p==='/api/live'?msg():reader.status()));
-});
+const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
+function plain(res:http.ServerResponse,status:number,body:string){res.writeHead(status,{'Content-Type':'text/plain; charset=utf-8'}).end(body,'utf8');}
+function headers(res:http.ServerResponse){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");}
+const attempts=new Map<string,{count:number;until:number}>();
+async function handle(req:http.IncomingMessage,res:http.ServerResponse){
+ headers(res);const kind=accessKind(req,lan);if(!kind){res.writeHead(403).end();return;}
+ let url:URL;try{url=new URL(req.url||'/',`http://${req.headers.host}`);}catch{res.writeHead(400).end();return;}
+ const p=url.pathname,manual=supportedLocale(url.searchParams.get('lang')),locale=manual??fromAcceptLanguage(req.headers['accept-language']),t=translator(locale);
+ if(p==='/login'&&kind==='lan'&&req.method==='POST'){
+  if(!originAllowed(req,kind,lan)||!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')){plain(res,403,t('forbidden'));return;}
+  const peer=req.socket.remoteAddress??'',now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
+  const prior=attempts.get(peer);if(prior&&prior.count>=8){plain(res,429,t('tooMany'));return;}
+  if(attempts.size>=256&&!prior){plain(res,429,t('tooMany'));return;}
+  let body='';for await(const chunk of req){body+=String(chunk);if(body.length>1024){res.writeHead(413).end();return;}}
+  if(!validCode(new URLSearchParams(body).get('code')??'',secrets.code)){attempts.set(peer,{count:(prior?.count??0)+1,until:prior?.until??now+60000});res.writeHead(403,{'Content-Type':'text/html; charset=utf-8','Content-Language':locale}).end(loginPage(locale,manual,true),'utf8');return;}
+  attempts.delete(peer);res.writeHead(303,{'Location':manual?`/?lang=${manual}`:'/','Set-Cookie':`zl_session=${secrets.session}; Path=/; HttpOnly; SameSite=Strict`}).end();return;
+ }
+ if(kind==='lan'&&!hasSession(req,secrets.session)){
+  if(p==='/'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Language':locale}).end(loginPage(locale,manual),'utf8');}else res.writeHead(401).end();return;
+ }
+ if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
+ if(['/api/status','/api/live'].includes(p)){
+  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(p==='/api/live'?msg():reader.status()));return;
+ }
+ if(p!=='/'&&!/^\/(assets|maps)\/[a-zA-Z0-9_./-]+$/.test(p)){res.writeHead(404).end();return;}
+ const file=resolve(dist,p==='/'?'index.html':p.slice(1)),root=resolve(dist);
+ if(!file.startsWith(root+sep)||!mime[extname(file)]){res.writeHead(404).end();return;}
+ try{const info=await stat(file);if(!info.isFile())throw Error('not file');res.writeHead(200,{'Content-Type':mime[extname(file)],'Content-Length':info.size});if(req.method==='HEAD'){res.end();return;}const stream=createReadStream(file);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);}
+ catch{if(p==='/'&&kind==='local'){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(reader.status()));}else if(p==='/'){plain(res,503,t('buildFirst'));}else res.writeHead(404).end();}
+}
+const requestHandler: http.RequestListener=(req,res)=>{void handle(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500).end();else res.destroy();});};
+const server=http.createServer(requestHandler),lanServer=lan?http.createServer(requestHandler):null;
+const servers=lanServer?[server,lanServer]:[server];
+for(const s of servers){s.requestTimeout=10000;s.headersTimeout=5000;}
 const wss=new WebSocketServer({noServer:true,maxPayload:1024,perMessageDeflate:false});
-server.on('upgrade',(req,socket,head)=>{
-  const origins=new Set(['http://127.0.0.1:5173','http://localhost:5173','http://127.0.0.1:7410','http://localhost:7410']);
-  if(req.url!=='/ws'||!origins.has(req.headers.origin||'')){socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
-  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
+for(const s of servers)s.on('upgrade',(req,socket,head)=>{
+ const kind=accessKind(req,lan);
+ if(req.url!=='/ws'||!kind||!originAllowed(req,kind,lan)||(kind==='lan'&&!hasSession(req,secrets.session))){socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
+ wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
 });
 wss.on('connection',ws=>{ws.on('error',()=>ws.terminate());ws.on('message',()=>ws.close(1008,'Read only'));ws.send(JSON.stringify(msg()));});
 let running=true, timer:ReturnType<typeof setTimeout>|undefined, lastLink='', lastSend=0;
 async function loop(){
-  if(!running)return;
-  try {
-    const updated=await reader.poll(), m=msg(), now=Date.now();
-    if(updated||m.status.link!==lastLink||now-lastSend>=1000){
-      const raw=JSON.stringify(m);
-      for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>65536)ws.terminate();else ws.send(raw);}}
-      if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);
-      lastLink=m.status.link;lastSend=now;
-    }
-  } catch(e){console.error('[POLL]',e);}
-  if(running)timer=setTimeout(loop,100);
+ if(!running)return;
+ try{const updated=await reader.poll(),m=msg(),now=Date.now();if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>65536)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
+ catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
 }
-server.on('error',e=>{console.error(e.message);process.exitCode=1;running=false;});
-server.listen(port,host,()=>{console.log(`ZONE//LINK LIVE LINK 0.0.3\nHTTP http://${host}:${port}/api/status\nWS ws://${host}:${port}/ws\nReading ${dir}`);void loop();});
-function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();server.close();}
+for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
+server.listen(PORT,host,()=>{console.log(`ZONE//LINK FIELD TERMINAL 0.0.4-i18n05\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
+if(lanServer&&lan)lanServer.listen(PORT,lan,()=>console.log(`LAN http://${lan}:${PORT}/\nSESSION CODE: ${secrets.code}\nPrivate trusted network only; HTTP is not encrypted.`));
+function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();for(const s of servers)if(s.listening)s.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);
