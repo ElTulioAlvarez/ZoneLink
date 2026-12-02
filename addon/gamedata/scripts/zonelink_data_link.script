@@ -1,0 +1,162 @@
+-- ZONE//LINK DATA LINK 0.0.2b DIAGNOSTICS | read-only game telemetry, local file IPC.
+local INTERVAL = 200 -- milliseconds of engine time; change to 500 for 2 Hz
+local RETRY = 2000
+local seq, last, interval, paths, failed = 0, nil, INTERVAL, nil, false
+
+-- Independent counters: never authorize telemetry based on diagnostics.
+local callback_count, published_count = 0, 0
+local diag_wall, diag_engine, diag_callbacks, diag_published = nil, nil, 0, 0
+local diag_clock_warned, diag_error_warned = false, false
+local function report(msg)
+    pcall(function() printf("[ZoneLink] DATA_LINK %s", tostring(msg)) end)
+end
+
+local function json_id(v)
+    if type(v) ~= "string" or not v:match("^[%w_%-]+$") then return "null" end
+    return '"' .. v .. '"'
+end
+
+local function number(v)
+    assert(type(v) == "number" and v == v and math.abs(v) < math.huge, "invalid number")
+    return (string.format("%.5f", v):gsub(",", "."))
+end
+
+local function vector(v)
+    if not v then return "null" end
+    return '[' .. number(v.x) .. ',' .. number(v.y) .. ',' .. number(v.z) .. ']'
+end
+
+local function capture()
+    local actor = db.actor
+    local state, section, charge, charged = "no_actor", nil, "null", false
+    local region, hour, minute, pos, dir = "null", "null", "null", nil, nil
+    if actor then
+        if not actor:alive() then
+            state = "dead"
+        else
+            local pda = actor:item_in_slot(8)
+            if not pda then
+                state = "no_pda"
+            else
+                section = pda:section()
+                charge = number(pda:condition())
+                local ok, result = pcall(function() return item_device.is_pda_charged(true) end)
+                charged = ok and not not result
+                state = not ok and "device_error" or (charged and "active" or "uncharged")
+                if charged then
+                    region = json_id(level.name())
+                    hour, minute = number(level.get_time_hours()), number(level.get_time_minutes())
+                    pos, dir = actor:position(), actor:direction()
+                end
+            end
+        end
+    end
+    return '{"schema":1,"kind":"data_link","seq":' .. seq
+        .. ',"state":' .. json_id(state) .. ',"level":' .. region
+        .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
+        .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
+        .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
+        .. ',"direction":' .. vector(dir) .. '}'
+end
+
+local function publish()
+    if not paths then
+        paths = {
+            getFS():update_path("$app_data_root$", "zonelink-telemetry-a.frame"),
+            getFS():update_path("$app_data_root$", "zonelink-telemetry-b.frame")
+        }
+    end
+    seq = seq + 1
+    local payload = capture()
+    local f = assert(io.open(paths[(seq % 2) + 1], "w"))
+    local ok, result, err = pcall(function() return f:write(payload, "\nEND:", tostring(seq), "\n") end)
+    local closed, close_err = f:close()
+    assert(ok, result)
+    assert(result, err)
+    assert(closed, close_err)
+    published_count = published_count + 1
+end
+
+local function tick()
+    local now = time_global()
+    if last and now >= last and now - last < interval then return end
+    last = now
+    local ok, err = pcall(publish)
+    if not ok then
+        if not failed then report("WRITE_OR_CAPTURE_FAILED " .. tostring(err)) end
+        failed, interval = true, RETRY
+    else
+        if failed then report("RECOVERED") elseif seq == 1 then report("FIRST_FRAME_OK") end
+        failed, interval = false, INTERVAL
+    end
+end
+
+-- Individual protected queries distinguish nil/false from API errors.
+local function probe(fn)
+    local ok, v = pcall(fn)
+    if not ok then return "ERR:" .. tostring(v):gsub("[%c%s]", "_"):sub(1, 150) end
+    if v == nil then return "nil" end
+    return tostring(v):gsub("[%c%s]", "_")
+end
+
+local function diagnose()
+    local engine = time_global()
+    local ok, wall = pcall(function() return os.time() end)
+    if not ok or type(wall) ~= "number" then
+        wall = nil
+        if not diag_clock_warned then
+            report("DIAG_WALL_CLOCK_UNAVAILABLE; using engine clock")
+            diag_clock_warned = true
+        end
+    end
+    if diag_engine ~= nil then
+        if wall and diag_wall then
+            if wall == diag_wall then return end
+        elseif engine >= diag_engine and engine - diag_engine < 1000 then
+            return
+        end
+    end
+    local actor = db.actor
+    local section, charge, charged, active, slot, critical = "nil", "nil", "nil", "nil", "nil", "nil"
+    if actor then
+        section = probe(function() local p = actor:item_in_slot(8); return p and p:section() end)
+        charge = probe(function() local p = actor:item_in_slot(8); return p and p:condition() end)
+        charged = probe(function() return item_device.is_pda_charged(true) end)
+        active = probe(function() local p = actor:active_item(); return p and p:section() end)
+        slot = probe(function() return actor:active_slot() end)
+        critical = probe(function() local p = actor:item_in_slot(8); return p and item_device.get_power_critical(p:section()) end)
+    end
+    local message = string.format(
+        "DIAG wall=%s engine=%s engine_delta=%s callbacks=%d cb_delta=%d published=%d pub_delta=%d seq=%d failed=%s slot8=%s charge=%s critical=%s charged=%s active_slot=%s active_item=%s",
+        tostring(wall), tostring(engine), tostring(diag_engine and engine-diag_engine),
+        callback_count, callback_count-diag_callbacks, published_count, published_count-diag_published,
+        seq, tostring(failed), section, charge, critical, charged, slot, active)
+    report(message)
+    diag_wall, diag_engine, diag_callbacks, diag_published = wall, engine, callback_count, published_count
+end
+
+local function update()
+    callback_count = callback_count + 1
+    local ok, err = pcall(tick)
+    if not ok and not failed then
+        failed, interval = true, RETRY
+        report("UPDATE_FAILED " .. tostring(err))
+    end
+    -- Diagnostics must not interfere with the original data path.
+    local diag_ok, diag_err = pcall(diagnose)
+    if not diag_ok and not diag_error_warned then
+        report("DIAG_FAILED " .. tostring(diag_err))
+        diag_error_warned = true
+    end
+end
+
+function on_game_start()
+    local ok, err = pcall(function()
+        seq, last, interval, paths, failed = 0, nil, INTERVAL, nil, false
+        callback_count, published_count = 0, 0
+        diag_wall, diag_engine, diag_callbacks, diag_published = nil, nil, 0, 0
+        diag_clock_warned, diag_error_warned = false, false
+        RegisterScriptCallback("actor_on_update", update)
+    end)
+    report(ok and "CALLBACK_REGISTERED DIAG_0.0.2b" or ("REGISTER_FAILED " .. tostring(err)))
+end

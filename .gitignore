@@ -1,0 +1,58 @@
+# ZONE//LINK
+# Orangutans Engineering Division
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime
+runtime/
+*.log
+zonelink-telemetry-*.json
+
+# Original game assets
+/assets/maps/
+/assets/textures/
+/assets/icons/
+/assets/fonts/
+
+# Generated web assets
+/apps/pda-web/public/maps/
+/apps/pda-web/public/game-assets/
+
+# Research and private evidence
+/research/
+/legacy/
+/releases/
+docs/*.html
+
+# Archives and recordings
+*.zip
+*.7z
+*.rar
+*.db0
+*.dds
+*.mp4
+*.mkv
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

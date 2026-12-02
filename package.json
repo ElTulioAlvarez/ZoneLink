@@ -1,0 +1,32 @@
+{
+  "name": "zonelink",
+  "version": "0.0.3",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/protocol"
+  ],
+  "scripts": {
+    "dev:bridge": "npm run dev -w @zonelink/bridge",
+    "dev:web": "npm run dev -w @zonelink/pda-web",
+    "build": "npm run build -w @zonelink/pda-web",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "rollup": "npm:@rollup/wasm-node@4.69.3",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3"
+  },
+  "type": "module",
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@4.69.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

@@ -1,0 +1,1 @@
+{"name":"@zonelink/bridge","version":"0.0.3","private":true,"type":"module","scripts":{"dev":"tsx src/index.ts"},"dependencies":{"@zonelink/protocol":"0.0.3","ws":"^8.18.3"},"devDependencies":{"@types/ws":"^8.18.1"}}

@@ -1,0 +1,27 @@
+export type Vec3 = [number, number, number];
+export type DeviceState = 'active' | 'no_actor' | 'dead' | 'no_pda' | 'uncharged' | 'device_error';
+export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null }
+export interface Status { link: 'waiting'|'online'|'stale'; ageMs: number|null; telemetry: Telemetry|null }
+export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null }
+const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
+const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === 'number' && Number.isFinite(x));
+const numeric = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const int = (v: unknown, max: number) => numeric(v) && Number.isInteger(v) && v >= 0 && v <= max;
+export function isTelemetry(v: unknown): v is Telemetry {
+  if (!v || typeof v !== 'object') return false;
+  const t = v as Record<string, unknown>;
+  if (t.schema !== 1 || t.kind !== 'data_link' || !numeric(t.seq) || !Number.isSafeInteger(t.seq) || t.seq < 1 || typeof t.state !== 'string' || !['active','no_actor','dead','no_pda','uncharged','device_error'].includes(t.state)) return false;
+  if (!(t.pda === null || id(t.pda)) || !(t.charge === null || (numeric(t.charge) && t.charge >= 0 && t.charge <= 1)) || typeof t.charged !== 'boolean') return false;
+  if (t.state === 'active') return id(t.pda) && id(t.level) && t.charge !== null && t.charged && vec(t.position) && vec(t.direction) && int(t.hour,23) && int(t.minute,59);
+  return !t.charged && [t.level,t.position,t.direction,t.hour,t.minute].every(x => x === null);
+}
+export function parseFrame(raw: string): Telemetry|null {
+  const m = /^([^\r\n]+)\r?\nEND:(\d+)\r?\n$/.exec(raw);
+  if (!m) return null;
+  try { const t: unknown = JSON.parse(m[1]); return isTelemetry(t) && String(t.seq) === m[2] ? t : null; } catch { return null; }
+}
+export function isLiveMessage(v: unknown): v is LiveMessage {
+  if (!v || typeof v !== 'object') return false;
+  const m = v as Partial<LiveMessage>, s = m.status;
+  return m.protocol === 1 && m.type === 'status' && numeric(m.session) && Number.isSafeInteger(m.session) && m.session >= 0 && (m.sampleHz === null || (numeric(m.sampleHz) && m.sampleHz >= 0)) && !!s && ['waiting','online','stale'].includes(s.link) && (s.ageMs === null || (numeric(s.ageMs) && s.ageMs >= 0)) && (s.link === 'online' ? isTelemetry(s.telemetry) : s.telemetry === null);
+}
