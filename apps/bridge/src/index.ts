@@ -1,3 +1,4 @@
+import {CommandLink} from './commands.ts';
 import {portraitAssetName,portraitAssetPath} from './portrait-assets.ts';
 import {type ModuleKind} from '../../../packages/protocol/src/modules.ts';
 import {readModule} from './modules.ts';
@@ -17,7 +18,8 @@ const lan=lanAddress(process.env.ZONELINK_LAN_IP),host='127.0.0.1';
 const secrets=newSecrets(),dist=fileURLToPath(new URL('../../pda-web/dist/',import.meta.url));
 const generatedPortraits=fileURLToPath(new URL('../../pda-web/public/maps/portraits/',import.meta.url));
 const reader=new Reader(dir);
-const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz});
+const commands=new CommandLink(dir,reader,process.env.ZONELINK_COMMANDS==='1');
+const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz,commandsEnabled:commands.enabled});
 const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
 function plain(res:http.ServerResponse,status:number,body:string){res.writeHead(status,{'Content-Type':'text/plain; charset=utf-8'}).end(body,'utf8');}
 function headers(res:http.ServerResponse){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");}
@@ -37,6 +39,12 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
  }
  if(kind==='lan'&&!hasSession(req,secrets.session)){
   if(p==='/'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Language':locale}).end(loginPage(locale,manual),'utf8');}else res.writeHead(401).end();return;
+ }
+ if(p==='/api/commands'&&req.method==='POST'){
+  if(!originAllowed(req,kind,lan)||req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(403).end();return;}
+  const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>2048){res.writeHead(413).end();return;}chunks.push(b);}
+  let input:unknown;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{res.writeHead(400).end();return;}
+  const result=await commands.submit(input);res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({result:result.result,id:result.id}));return;
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
  const match=/^\/api\/modules\/(guide|taskboard|radio)$/.exec(p);
@@ -74,7 +82,7 @@ async function loop(){
  catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
-server.listen(PORT,host,()=>{console.log(`ZONE//LINK MIRROR 0.0.5-guidefix01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
+server.listen(PORT,host,()=>{console.log(`ZONE//LINK COMMAND 0.0.6-command01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nCOMMAND LINK ${commands.enabled?'ARMED':'READ ONLY'}\nReading ${dir}`);void loop();});
 if(lanServer&&lan)lanServer.listen(PORT,lan,()=>console.log(`LAN http://${lan}:${PORT}/\nSESSION CODE: ${secrets.code}\nPrivate trusted network only; HTTP is not encrypted.`));
 function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();for(const s of servers)if(s.listening)s.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);

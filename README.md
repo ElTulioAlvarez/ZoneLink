@@ -14,8 +14,8 @@ The goal is a legible, immersive second-screen companion that reads the actual g
 - Live position, orientation, battery and in-game time; local maps and global atlas.
 - Responsive browser interface, touch navigation, authenticated LAN access and five UI languages (English, Spanish, Portuguese, Russian, Ukrainian).
 - Eight PDA tabs implemented in read-only mode and field-tested on the current GAMMA/neXt-Ray setup: Area Map, Taskboard, Statistics, Relations, Contacts, Guide, Radio and Messages.
-- Original character portraits and live news; Guide artwork integration under validation.
-- Taskboard actions and radio controls still require the in-game PDA. Native message history, mission markers, stashes, custom waypoints, device progression and fast travel remain development targets.
+- Original character portraits and live news; Guide artwork validated.
+- COMMAND01 adds opt-in remote Taskboard and radio actions, pending real-engine validation. Native message history, mission markers, stashes, custom waypoints, device progression and fast travel remain development targets. See `COMMAND-LINK.md`.
 
 ## Architecture
 

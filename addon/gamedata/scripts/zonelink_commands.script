@@ -1,0 +1,72 @@
+-- COMMAND01. Local mailbox only. No eval, no arbitrary functions or paths.
+local epoch=tostring({}):gsub('[^%w]','')..tostring(os.time())
+local generation,token,context,ack=0,nil,nil,nil
+local function rotate() generation=generation+1; token=epoch..'-'..generation end
+function reset() context=nil; token=nil; ack=nil end
+local function log(msg) pcall(function()printf('[ZoneLink-Command] %s',msg)end) end
+local radio_actions={['radio.start']='action_radio_start',['radio.stop']='action_radio_stop',['radio.channel']='action_radio_ch',['radio.volume_up']='action_radio_v_up',['radio.volume_down']='action_radio_v_down',['player.start']='action_plyr_start',['player.stop']='action_plyr_stop',['player.next']='action_plyr_next',['player.previous']='action_plyr_previous',['player.playlist']='action_plyr_playlist',['player.loop']='action_plyr_loop',['player.shuffle']='action_plyr_shuffle',['player.volume_up']='action_plyr_v_up',['player.volume_down']='action_plyr_v_down'}
+local function valid_id(s) return #s<=128 and s~='.' and s~='..' and s:match('^[%w_.%-]+$') end
+local function redraw_board()
+ -- The native UI retains list indices. Clear it after a remote mutation.
+ pcall(function() local ui=ui_pda_taskboard_tab.gui; if ui then ui.task_list:RemoveAll(); ui:DrawCategoryList() end end)
+end
+local function dispatch(actor,f)
+ local action=f[6]
+ if action=='board.refresh' then
+  pda_taskboard.refresh_tasks(); redraw_board(); return 'refreshed'
+ elseif action=='board.accept' then
+  if not valid_id(f[8]) or not valid_id(f[9]) or not f[10]:match('^%d+$') then return 'rejected' end
+  local npc_id=tonumber(f[10]); if npc_id>65535 then return 'rejected' end
+  if zonelink_modules.current_ref('taskboard')~=f[7] then return 'rejected' end
+  local m=pda_taskboard; local data=m.get_data(); local list=data[f[8]]; if type(list)~='table' then return 'rejected' end
+  local npc=level.object_by_id(npc_id); if not npc or not npc:alive() or npc:relation(actor)==game_object.enemy or dialogs.has_tasks_by_npc(npc)~=false then return 'rejected' end
+  local near=false; for _,o in pairs(m.get_nearby_npcs()) do if o:id()==npc_id then near=true;break end end
+  if not near then return 'rejected' end
+  local tm=task_manager.get_task_manager(); if tm.task_info[f[9]] or actor:get_task(f[9],true) then return 'rejected' end
+  if not task_manager.task_ini:section_exist(f[9]) then return 'rejected' end
+  for i,o in ipairs(list) do
+   if o.task_id==f[9] and o.npc_id==npc_id then
+    m.accept_task(f[9],npc_id)
+    local native=tm.task_info[f[9]]
+    if not native or native.task_giver_id~=npc_id or not actor:get_task(f[9],true) then return 'unconfirmed' end
+    if data[f[8]]==list and list[i]==o then table.remove(list,i); if #list==0 then data[f[8]]=nil end end
+    redraw_board();return 'accepted'
+   end
+  end
+  return 'rejected'
+ end
+ local name=radio_actions[action]; if not name then return 'rejected' end
+ local m=ui_pda_radio_tab; local fn=m[name]; if type(fn)~='function' then return 'rejected' end
+ if action=='radio.channel' then local ch=tonumber(f[11]); if ch~=1 and ch~=2 then return 'rejected' end;fn(ch) else fn() end
+ -- Native actions may intentionally do nothing (busy, off, volume limit).
+ return 'dispatched'
+end
+local function read_command()
+ local path=getFS():update_path('$app_data_root$','zonelink-command.frame')
+ local f=io.open(path,'rb'); if not f then return nil end
+ local raw=f:read(1025);f:close(); if not raw or #raw>1024 then return nil end
+ local line,footer=raw:match('^([^\r\n]+)\nEND:([a-f0-9]+)\n$'); if not line or #footer~=32 then return nil end
+ local fields={};for v in line:gmatch('[^|]+') do fields[#fields+1]=v end
+ if #fields~=11 or table.concat(fields,'|')~=line or fields[1]~='ZLC1' or fields[2]~=footer or fields[3]~=token then return nil end
+ return fields
+end
+function payload(actor,state,region,section,seq)
+ if state~='active' then reset();return 'null' end
+ local pda=actor:item_in_slot(8); if not pda then reset();return 'null' end
+ local ctx=tostring(actor:id())..'|'..region..'|'..section..'|'..tostring(pda:id())
+ if context~=ctx or not token then context=ctx;ack=nil;rotate() end
+ local f=read_command()
+ if f then
+  -- Consume before invoking native code, even if it raises an error.
+  rotate()
+  local result='rejected'; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
+  if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>15 or now>expiry or expiry>now+4 then result='expired'
+  elseif actor:alive() and item_device.is_pda_charged(true) then
+   local ok,value=pcall(dispatch,actor,f);result=ok and value or 'engine_error'
+   if not ok then log('NATIVE_ERROR '..tostring(value):sub(1,160)) end
+   pcall(function() zonelink_modules.invalidate(f[6]:match('^board%.') and 'taskboard' or 'radio') end)
+  end
+  ack='{"id":"'..f[2]..'","result":"'..result..'"}';log(f[6]..' '..result..' '..f[2])
+ end
+ return '{"token":"'..token..'","ack":'..(ack or 'null')..'}'
+end

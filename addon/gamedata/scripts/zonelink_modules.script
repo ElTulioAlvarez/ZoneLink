@@ -105,3 +105,6 @@ function payload(actor,state,region,device)
  end
  return '{'..table.concat(refs,',')..'}'
 end
+
+function current_ref(kind) return cache[kind] and cache[kind].ref end
+function invalidate(kind) if cache[kind] then cache[kind].last=nil end end
