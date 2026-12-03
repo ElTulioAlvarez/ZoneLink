@@ -58,11 +58,11 @@ wss.on('connection',ws=>{ws.on('error',()=>ws.terminate());ws.on('message',()=>w
 let running=true, timer:ReturnType<typeof setTimeout>|undefined, lastLink='', lastSend=0;
 async function loop(){
  if(!running)return;
- try{const updated=await reader.poll(),m=msg(),now=Date.now();if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>65536)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
+ try{const updated=await reader.poll(),m=msg(),now=Date.now();if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>262144)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
  catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
-server.listen(PORT,host,()=>{console.log(`ZONE//LINK FIELD TERMINAL 0.0.4-i18n05\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
+server.listen(PORT,host,()=>{console.log(`ZONE//LINK MIRROR 0.0.5-mirror03\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
 if(lanServer&&lan)lanServer.listen(PORT,lan,()=>console.log(`LAN http://${lan}:${PORT}/\nSESSION CODE: ${secrets.code}\nPrivate trusted network only; HTTP is not encrypted.`));
 function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();for(const s of servers)if(s.listening)s.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);

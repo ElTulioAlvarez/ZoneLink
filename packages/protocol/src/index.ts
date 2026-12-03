@@ -1,7 +1,8 @@
+import {isContacts,isMessages,type Contacts,type Messages} from './comms.ts';
 import { isMirror, type Mirror } from './mirror.ts';
 export type Vec3 = [number, number, number];
 export type DeviceState = 'active' | 'no_actor' | 'dead' | 'no_pda' | 'uncharged' | 'device_error';
-export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null }
+export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null }
 export interface Status { link: 'waiting'|'online'|'stale'; ageMs: number|null; telemetry: Telemetry|null }
 export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
@@ -13,6 +14,8 @@ export function isTelemetry(v: unknown): v is Telemetry {
   const t = v as Record<string, unknown>;
   if (t.schema !== 1 || t.kind !== 'data_link' || !numeric(t.seq) || !Number.isSafeInteger(t.seq) || t.seq < 1 || typeof t.state !== 'string' || !['active','no_actor','dead','no_pda','uncharged','device_error'].includes(t.state)) return false;
   if (!(t.pda === null || id(t.pda)) || !(t.charge === null || (numeric(t.charge) && t.charge >= 0 && t.charge <= 1)) || typeof t.charged !== 'boolean') return false;
+  if (t.contacts != null && (t.state !== 'active' || !isContacts(t.contacts))) return false;
+  if (t.messages != null && (t.state !== 'active' || !isMessages(t.messages))) return false;
   if (t.mirror != null && (t.state !== 'active' || !isMirror(t.mirror))) return false;
   if (t.state === 'active') return id(t.pda) && id(t.level) && t.charge !== null && t.charged && vec(t.position) && vec(t.direction) && int(t.hour,23) && int(t.minute,59);
   return !t.charged && [t.level,t.position,t.direction,t.hour,t.minute].every(x => x === null);

@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { parseFrame, type Telemetry, type Status } from '../../../packages/protocol/src/index.ts';
-const MAX_BYTES = 4096;
+const MAX_BYTES = 96 * 1024;
 interface Frame { value: Telemetry; mtime: number; file: string }
 export async function readFrame(file: string): Promise<Frame|null> {
   try {

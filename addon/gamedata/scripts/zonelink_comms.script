@@ -1,0 +1,105 @@
+-- ZoneLink MIRROR03. Read-only contacts and native news callback.
+-- ASCII hex preserves the exact engine bytes until the browser decodes them.
+local contacts, last, last_actor, last_level, last_device
+local entries, serial, registered = {}, 0, false
+local last_sig, last_event, warned = nil, nil, false
+local contact_reported,contact_failed=false,false
+local function log(s) pcall(function() printf('[ZoneLink-Comms] %s',s) end) end
+local function hex(s, limit)
+    if type(s) ~= 'string' then return 'null' end
+    local chunk=s:sub(1,limit)
+    -- Avoid clipping a multibyte sequence in otherwise valid UTF-8 text.
+    if #s>limit and s:byte(limit+1)>=128 and s:byte(limit+1)<=191 then
+        local i=limit
+        while i>0 and chunk:byte(i)>=128 and chunk:byte(i)<=191 do i=i-1 end
+        if i>0 and chunk:byte(i)>=194 and chunk:byte(i)<=244 then chunk=chunk:sub(1,i-1) end
+    end
+    return '"' .. (chunk:gsub('.',function(c) return string.format('%02x',string.byte(c)) end)) .. '"'
+end
+local function id(s)
+    if type(s) ~= 'string' or #s > 64 or not s:match('^[%w_%-]+$') then return 'null' end
+    return '"'..s..'"'
+end
+local function integer(n)
+    if type(n) ~= 'number' or n ~= n or math.abs(n)>9007199254740991 or n%1~=0 then return 'null' end
+    return string.format('%.0f',n)
+end
+local function clear_contacts() contacts,last,last_actor,last_level,last_device=nil,nil,nil,nil,nil end
+function reset()
+    clear_contacts(); entries={}; last_sig,last_event=nil,nil
+end
+local function authorized()
+    local a=db.actor
+    return a and a:alive() and a:item_in_slot(8) and item_device.is_pda_charged(true)
+end
+local function collect(actor)
+    -- Same radius, online stalkers, alive and non-enemy filters as original Contacts.
+    local radius=(ini_sys:r_float_ex('device_pda','radius') or 68)^2
+    local state=alife_storage_manager.get_state()
+    local known=state.actor_contacts or {}
+    local pos=actor:position()
+    local out,seen,special_ids={},{},{}
+    for _,sid in ipairs({'esc_m_trader','red_tech_forester'}) do
+        local object_id=story_objects.object_id_by_story_id[sid]
+        if object_id then special_ids[object_id]=true end
+    end
+    local function add(npc,object_id,special)
+        if #out>=50 or seen[object_id] or not npc then return end
+        if pos:distance_to_sqr(npc:position())>radius then return end
+        if not special and (not IsStalker(npc) or not npc:alive() or npc:relation(actor)==game_object.enemy) then return end
+        local rank=ranks.get_obj_rank_name(npc)
+        local reputation=npc:character_reputation()
+        out[#out+1]='{"id":'..integer(object_id)..',"nameHex":'..hex(npc:character_name(),128)..',"faction":'..id(npc:character_community())..',"rank":'..id(rank)..',"reputation":'..integer(reputation)..',"reputationKey":'..id(utils_obj.get_reputation_name(reputation))..',"known":'..tostring(not not known[object_id])..',"special":'..tostring(special)..'}'
+        seen[object_id]=true
+    end
+    for _,object_id in ipairs(db.OnlineStalkers) do
+        local storage=db.storage[object_id]
+        add(storage and storage.object or level.object_by_id(object_id),object_id,not not special_ids[object_id])
+    end
+    for _,sid in ipairs({'esc_m_trader','red_tech_forester'}) do
+        local object_id=story_objects.object_id_by_story_id[sid]
+        if object_id then local storage=db.storage[object_id]; add(storage and storage.object,object_id,true) end
+    end
+    return '{"schema":1,"entries":['..table.concat(out,',')..']}'
+end
+local function receive(_,time_ui,caption_ui,message_ui)
+    local ok,err=pcall(function()
+        if not authorized() then reset(); return end
+        local time=time_ui and time_ui:GetText() or ''
+        local caption=caption_ui and caption_ui:GetText() or ''
+        local body=message_ui and message_ui:GetText() or ''
+        if type(caption)~='string' or type(body)~='string' or (caption=='' and body=='') then return end
+        local now=time_global()
+        local signature=tostring(time)..'\0'..caption..'\0'..body
+        if signature==last_sig and last_event and now>=last_event and now-last_event<500 then return end
+        last_sig,last_event=signature,now
+        serial=serial+1
+        entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..'}'
+        if #entries>16 then table.remove(entries,1) end
+        if serial==1 then log('FIRST_NEWS_CAPTURED') end
+    end)
+    if not ok and not warned then warned=true; log('NEWS_CAPTURE_FAILED '..tostring(err)) end
+end
+function start()
+    reset(); serial=0; warned=false; contact_reported,contact_failed=false,false
+    local ok,err=pcall(function() RegisterScriptCallback('on_news_received',receive) end)
+    registered=ok
+    log(ok and 'NEWS_CALLBACK_REGISTERED' or ('NEWS_CALLBACK_UNAVAILABLE '..tostring(err)))
+end
+function payload(actor,state,region,device)
+    if state~='active' then reset(); return 'null','null' end
+    local now=time_global()
+    if not last or now<last or now-last>=5000 or actor~=last_actor or region~=last_level or device~=last_device then
+        local ok,result=pcall(collect,actor)
+        contacts=ok and result or 'null'
+        last,last_actor,last_level,last_device=now,actor,region,device
+        if not ok then
+            if not contact_failed then log('CONTACTS_CAPTURE_FAILED '..tostring(result)) end
+            contact_failed=true
+        elseif not contact_reported or contact_failed then
+            log('CONTACTS_CAPTURE_OK'); contact_reported,contact_failed=true,false
+        end
+    end
+    local news=registered and ('{"schema":1,"entries":['..table.concat(entries,',')..']}') or 'null'
+    return contacts or 'null',news
+end
