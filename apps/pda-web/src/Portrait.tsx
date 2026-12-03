@@ -4,7 +4,7 @@ import {parsePortraitRegistry,type PortraitRegistry} from '../../../packages/pro
 export type {PortraitRegistry} from '../../../packages/protocol/src/portraits';
 export function usePortraitRegistry():PortraitRegistry{
  const [registry,setRegistry]=useState<PortraitRegistry>(()=>new Map());
- useEffect(()=>{const ctrl=new AbortController();fetch('/maps/portraits/registry.json',{signal:ctrl.signal}).then(r=>{if(!r.ok)throw Error('portrait registry unavailable');return r.json();}).then(raw=>{if(!ctrl.signal.aborted)setRegistry(parsePortraitRegistry(raw));}).catch(()=>{});return()=>ctrl.abort();},[]);
+ useEffect(()=>{const ctrl=new AbortController();fetch('/maps/portraits/registry.json',{signal:ctrl.signal,cache:'no-store'}).then(r=>{if(!r.ok)throw Error('portrait registry unavailable');return r.json();}).then(raw=>{if(!ctrl.signal.aborted)setRegistry(parsePortraitRegistry(raw));}).catch(()=>{});return()=>ctrl.abort();},[]);
  return registry;
 }
 export function Portrait({icon,registry,kind='person'}:{icon?:string|null;registry:PortraitRegistry;kind?:'person'|'news'}){

@@ -122,12 +122,14 @@ local function capture()
     if not ok then contacts,messages="null","null" end
     local portrait_ok,portrait=pcall(function() return zonelink_comms.actor_portrait(actor,state) end)
     if not portrait_ok then portrait="null" end
+    local modules_ok,modules=pcall(function() return zonelink_modules.payload(actor,state,region,section) end)
+    if not modules_ok then modules="null" end
     return '{"schema":1,"kind":"data_link","seq":' .. seq
         .. ',"state":' .. json_id(state) .. ',"level":' .. region
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
         .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
-        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"portrait":' .. portrait .. '}'
+        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"portrait":' .. portrait .. ',"modules":' .. modules .. '}'
 end
 
 local function publish()
@@ -231,8 +233,8 @@ function on_game_start()
         local comms_ok, comms_err = pcall(function() zonelink_comms.start() end)
         if not comms_ok then report("COMMS_START_FAILED "..tostring(comms_err)) end
         RegisterScriptCallback("actor_on_update", update)
-        local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); pcall(function() zonelink_comms.reset() end) end) end)
+        local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); pcall(function() zonelink_comms.reset() end); pcall(function() zonelink_modules.reset() end) end) end)
         if not registered then report("MIRROR_LOAD_CALLBACK_UNAVAILABLE") end
     end)
-    report(ok and "CALLBACK_REGISTERED MIRROR_0.0.5-portrait01" or ("REGISTER_FAILED " .. tostring(err)))
+    report(ok and "CALLBACK_REGISTERED MIRROR_0.0.5-modules02" or ("REGISTER_FAILED " .. tostring(err)))
 end

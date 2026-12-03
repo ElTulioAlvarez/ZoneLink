@@ -1,3 +1,6 @@
+import {portraitAssetName,portraitAssetPath} from './portrait-assets.ts';
+import {type ModuleKind} from '../../../packages/protocol/src/modules.ts';
+import {readModule} from './modules.ts';
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -12,6 +15,7 @@ import type { LiveMessage } from '../../../packages/protocol/src/index.ts';
 const dir=process.env.ZONELINK_APPDATA || 'E:\\GAMMA\\Anomaly\\appdata';
 const lan=lanAddress(process.env.ZONELINK_LAN_IP),host='127.0.0.1';
 const secrets=newSecrets(),dist=fileURLToPath(new URL('../../pda-web/dist/',import.meta.url));
+const generatedPortraits=fileURLToPath(new URL('../../pda-web/public/maps/portraits/',import.meta.url));
 const reader=new Reader(dir);
 const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz});
 const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
@@ -35,12 +39,20 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
   if(p==='/'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Language':locale}).end(loginPage(locale,manual),'utf8');}else res.writeHead(401).end();return;
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
+ const match=/^\/api\/modules\/(guide|taskboard|radio)$/.exec(p);
+ if(match){const k=match[1] as ModuleKind;const before=reader.status().telemetry,ref=before?.state==='active'?before.modules?.[k]:null,session=reader.session;
+  if(!ref){res.writeHead(409).end();return;}
+  const snapshot=await readModule(dir,k,ref),after=reader.status().telemetry;
+  if(!snapshot||reader.session!==session||after?.state!=='active'||after.modules?.[k]!==ref){res.writeHead(409).end();return;}
+  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(snapshot));return;
+ }
  if(['/api/status','/api/live'].includes(p)){
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(p==='/api/live'?msg():reader.status()));return;
  }
  if(p!=='/'&&!/^\/(assets|maps)\/[a-zA-Z0-9_./-]+$/.test(p)){res.writeHead(404).end();return;}
- const file=resolve(dist,p==='/'?'index.html':p.slice(1)),root=resolve(dist);
- if(!file.startsWith(root+sep)||!mime[extname(file)]){res.writeHead(404).end();return;}
+ const portrait=portraitAssetName(p);
+ const file=portrait?await portraitAssetPath(portrait,generatedPortraits,resolve(dist,'maps/portraits')):resolve(dist,p==='/'?'index.html':p.slice(1)),root=resolve(dist);
+ if((!portrait&&!file.startsWith(root+sep))||!mime[extname(file)]){res.writeHead(404).end();return;}
  try{const info=await stat(file);if(!info.isFile())throw Error('not file');res.writeHead(200,{'Content-Type':mime[extname(file)],'Content-Length':info.size});if(req.method==='HEAD'){res.end();return;}const stream=createReadStream(file);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);}
  catch{if(p==='/'&&kind==='local'){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(reader.status()));}else if(p==='/'){plain(res,503,t('buildFirst'));}else res.writeHead(404).end();}
 }
@@ -62,7 +74,7 @@ async function loop(){
  catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
-server.listen(PORT,host,()=>{console.log(`ZONE//LINK MIRROR 0.0.5-portrait01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
+server.listen(PORT,host,()=>{console.log(`ZONE//LINK MIRROR 0.0.5-guidefix01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nReading ${dir}`);void loop();});
 if(lanServer&&lan)lanServer.listen(PORT,lan,()=>console.log(`LAN http://${lan}:${PORT}/\nSESSION CODE: ${secrets.code}\nPrivate trusted network only; HTTP is not encrypted.`));
 function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();for(const s of servers)if(s.listening)s.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);
