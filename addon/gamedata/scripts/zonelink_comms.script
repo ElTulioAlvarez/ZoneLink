@@ -4,6 +4,16 @@ local contacts, last, last_actor, last_level, last_device
 local entries, serial, registered = {}, 0, false
 local last_sig, last_event, warned = nil, nil, false
 local contact_reported,contact_failed=false,false
+local hints,hooked={},false
+local hook_last
+local portrait_reported=false
+local actor_icon_reported,contact_icon_reported=false,false
+local function icon(v)
+    if type(v)~='string' or #v>128 or not v:match('^[%w_.%-]+$') or v=='.' or v=='..' then return nil end
+    return v
+end
+local function icon_json(v) return v and ('"'..v..'"') or 'null' end
+local function character_icon(obj) local ok,v=pcall(function() return obj:character_icon() end); return ok and icon(v) or nil end
 local function log(s) pcall(function() printf('[ZoneLink-Comms] %s',s) end) end
 local function hex(s, limit)
     if type(s) ~= 'string' then return 'null' end
@@ -26,7 +36,7 @@ local function integer(n)
 end
 local function clear_contacts() contacts,last,last_actor,last_level,last_device=nil,nil,nil,nil,nil end
 function reset()
-    clear_contacts(); entries={}; last_sig,last_event=nil,nil
+    clear_contacts(); entries={}; hints={}; last_sig,last_event=nil,nil
 end
 local function authorized()
     local a=db.actor
@@ -49,7 +59,9 @@ local function collect(actor)
         if not special and (not IsStalker(npc) or not npc:alive() or npc:relation(actor)==game_object.enemy) then return end
         local rank=ranks.get_obj_rank_name(npc)
         local reputation=npc:character_reputation()
-        out[#out+1]='{"id":'..integer(object_id)..',"nameHex":'..hex(npc:character_name(),128)..',"faction":'..id(npc:character_community())..',"rank":'..id(rank)..',"reputation":'..integer(reputation)..',"reputationKey":'..id(utils_obj.get_reputation_name(reputation))..',"known":'..tostring(not not known[object_id])..',"special":'..tostring(special)..'}'
+        local portrait=character_icon(npc)
+        if portrait and not contact_icon_reported then contact_icon_reported=true; log('CONTACT_PORTRAIT_ID '..portrait) end
+        out[#out+1]='{"id":'..integer(object_id)..',"nameHex":'..hex(npc:character_name(),128)..',"faction":'..id(npc:character_community())..',"rank":'..id(rank)..',"reputation":'..integer(reputation)..',"reputationKey":'..id(utils_obj.get_reputation_name(reputation))..',"known":'..tostring(not not known[object_id])..',"special":'..tostring(special)..',"icon":'..icon_json(portrait)..'}'
         seen[object_id]=true
     end
     for _,object_id in ipairs(db.OnlineStalkers) do
@@ -62,7 +74,48 @@ local function collect(actor)
     end
     return '{"schema":1,"entries":['..table.concat(out,',')..']}'
 end
-local function receive(_,time_ui,caption_ui,message_ui)
+-- Native callback supplies a rendered UI icon, but its texture getter is not guaranteed.
+-- Observe the base dynamic-news helper arguments before its original implementation.
+local function clean(v) return (v:gsub('%%c%[[^%]]*%]','')) end
+local function remember(msg,header,timeout,showtime,sender,sound,icon_by)
+    if not authorized() or type(msg)~='string' then return end
+    local key=icon(icon_by=='npc' and sender or ((news_manager.tips_icons or {})[sender or 'default']))
+    if not key then return end
+    local caption=header or game.translate_string('st_tip')
+    local body=game.translate_string(msg)
+    if type(caption)~='string' or type(body)~='string' or #caption>512 or #body>4096 then return end
+    hints[#hints+1]={caption=clean(caption),body=clean(body),key=key,expires=time_global()+math.max(120000,(tonumber(timeout) or 0)*1000+30000)}
+    if #hints>64 then table.remove(hints,1) end
+end
+local function install_observer()
+    if hooked then return end
+    hook_last=time_global()
+    local original=dynamic_news_helper.send_tip
+    if type(original)~='function' then return end
+    dynamic_news_helper.send_tip=function(...)
+        pcall(remember,...)
+        return original(...)
+    end
+    hooked=true; log('PORTRAIT_NEWS_OBSERVER_REGISTERED')
+end
+local function news_icon(caption,body,ui)
+    -- Only a unique exact caption/body correlation, never match by faction/name alone.
+    local now=time_global(); local match,ambiguous=nil,false
+    for i=#hints,1,-1 do
+        local h=hints[i]
+        if now>h.expires then table.remove(hints,i)
+        elseif h.caption==clean(caption) and h.body==clean(body) then
+            if match and match~=h.key then ambiguous=true end
+            match=h.key
+        end
+    end
+    if not ambiguous and match then
+        for i=#hints,1,-1 do local h=hints[i]; if h.caption==clean(caption) and h.body==clean(body) then table.remove(hints,i) end end
+        return match
+    end
+    return nil
+end
+local function receive(_,time_ui,caption_ui,message_ui,icon_ui)
     local ok,err=pcall(function()
         if not authorized() then reset(); return end
         local time=time_ui and time_ui:GetText() or ''
@@ -74,21 +127,26 @@ local function receive(_,time_ui,caption_ui,message_ui)
         if signature==last_sig and last_event and now>=last_event and now-last_event<500 then return end
         last_sig,last_event=signature,now
         serial=serial+1
-        entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..'}'
+        local key=news_icon(caption,body,icon_ui)
+        if key and not portrait_reported then portrait_reported=true; log('NEWS_PORTRAIT_CAPTURED '..key) end
+        entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..',"icon":'..icon_json(key)..'}'
         if #entries>16 then table.remove(entries,1) end
         if serial==1 then log('FIRST_NEWS_CAPTURED') end
     end)
     if not ok and not warned then warned=true; log('NEWS_CAPTURE_FAILED '..tostring(err)) end
 end
 function start()
-    reset(); serial=0; warned=false; contact_reported,contact_failed=false,false
+    reset(); serial=0; warned=false; portrait_reported=false; actor_icon_reported,contact_icon_reported=false,false; contact_reported,contact_failed=false,false
     local ok,err=pcall(function() RegisterScriptCallback('on_news_received',receive) end)
     registered=ok
+    local obs_ok,obs_err=pcall(install_observer)
+    if not obs_ok then log('PORTRAIT_NEWS_OBSERVER_UNAVAILABLE '..tostring(obs_err)) end
     log(ok and 'NEWS_CALLBACK_REGISTERED' or ('NEWS_CALLBACK_UNAVAILABLE '..tostring(err)))
 end
 function payload(actor,state,region,device)
     if state~='active' then reset(); return 'null','null' end
     local now=time_global()
+    if not hooked and (not hook_last or now<hook_last or now-hook_last>=5000) then pcall(install_observer) end
     if not last or now<last or now-last>=5000 or actor~=last_actor or region~=last_level or device~=last_device then
         local ok,result=pcall(collect,actor)
         contacts=ok and result or 'null'
@@ -102,4 +160,12 @@ function payload(actor,state,region,device)
     end
     local news=registered and ('{"schema":1,"entries":['..table.concat(entries,',')..']}') or 'null'
     return contacts or 'null',news
+end
+
+function actor_portrait(actor,state)
+    if state~='active' then return 'null' end
+    local ok,name=pcall(function() return actor:character_name() end)
+    local portrait=character_icon(actor)
+    if portrait and not actor_icon_reported then actor_icon_reported=true; log('ACTOR_PORTRAIT_ID '..portrait) end
+    return '{"icon":'..icon_json(portrait)..',"nameHex":'..hex(ok and name or nil,128)..'}'
 end

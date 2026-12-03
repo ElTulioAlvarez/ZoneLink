@@ -120,12 +120,14 @@ local function capture()
     local mirror = mirror_payload(actor,state,region,section)
     local ok, contacts, messages = pcall(function() return zonelink_comms.payload(actor,state,region,section) end)
     if not ok then contacts,messages="null","null" end
+    local portrait_ok,portrait=pcall(function() return zonelink_comms.actor_portrait(actor,state) end)
+    if not portrait_ok then portrait="null" end
     return '{"schema":1,"kind":"data_link","seq":' .. seq
         .. ',"state":' .. json_id(state) .. ',"level":' .. region
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
         .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
-        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. '}'
+        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"portrait":' .. portrait .. '}'
 end
 
 local function publish()
@@ -232,5 +234,5 @@ function on_game_start()
         local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); pcall(function() zonelink_comms.reset() end) end) end)
         if not registered then report("MIRROR_LOAD_CALLBACK_UNAVAILABLE") end
     end)
-    report(ok and "CALLBACK_REGISTERED MIRROR_0.0.5-mirror03" or ("REGISTER_FAILED " .. tostring(err)))
+    report(ok and "CALLBACK_REGISTERED MIRROR_0.0.5-portrait01" or ("REGISTER_FAILED " .. tostring(err)))
 end

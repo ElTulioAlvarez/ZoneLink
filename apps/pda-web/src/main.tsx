@@ -1,3 +1,4 @@
+import {usePortraitRegistry} from './Portrait';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isLiveMessage, type LiveMessage } from '@zonelink/protocol';
@@ -13,6 +14,7 @@ function initialLanguage():LanguagePreference {
   try{return supportedLocale(localStorage.getItem('zonelink.language'))??'auto';}catch{return 'auto';}
 }
 function App(){
+  const registry=usePortraitRegistry();
   const [language,setLanguage]=useState<LanguagePreference>(initialLanguage),[autoLocale,setAutoLocale]=useState(()=>detectLocale(navigator.languages??[navigator.language]));
   const locale=language==='auto'?autoLocale:language, tr=translator(locale);
   useEffect(()=>{document.documentElement.lang=locale;document.title=`ZONE//LINK — ${tr('fieldTerminal')}`;},[locale]);
@@ -45,7 +47,7 @@ function App(){
   const toggleFull=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});else void document.documentElement.requestFullscreen?.().catch(()=>{});};
   return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.V / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
   <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map(key=><button key={key} aria-current={key===tab?'page':undefined} disabled={!['areaMap','statistics','relations','contacts','messages'].includes(key)} onClick={()=>{if(key==='areaMap'||key==='statistics'||key==='relations'||key==='contacts'||key==='messages')setTab(key);}} title={['areaMap','statistics','relations','contacts','messages'].includes(key)?tr(key):tr('pending')}>{tr(key)}</button>)}</nav>
-  <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer telemetry={t??null} locale={locale}/></div>{(tab==='statistics'||tab==='relations')&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} active={active} locale={locale}/> }{(tab==='contacts'||tab==='messages')&&<CommsPanel tab={tab} contacts={active?t.contacts??null:null} messages={active?t.messages??null:null} active={active} locale={locale}/>}
+  <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer telemetry={t??null} locale={locale}/></div>{(tab==='statistics'||tab==='relations')&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} portrait={active?t.portrait??null:null} registry={registry} active={active} locale={locale}/> }{(tab==='contacts'||tab==='messages')&&<CommsPanel tab={tab} contacts={active?t.contacts??null:null} messages={active?t.messages??null:null} registry={registry} active={active} locale={locale}/>}
   <footer className="statusbar"><span className="sector" title={active?t.level??'':''}>{active?t.level:tr('noPosition')}</span><span className="coords">{['X','Y','Z'].map((a,i)=><span key={a}>{a} <b>{active?fmt(t.position?.[i]):'—'}</b></span>)}</span><span className="device" title={t?.pda??''}>{t?.pda??'PDA —'} · {t?tr(t.state):'—'}</span><span className="metrics-inline">{s?.link==='online'&&data?.sampleHz!=null?`${formatNumber(locale,data.sampleHz)} Hz`:'— Hz'} · {s?.ageMs==null?'—':`${s.ageMs} ms`} · #{t?.seq??'—'}</span></footer></main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
