@@ -1,11 +1,12 @@
+import {isCommandState,type CommandState} from './commands.ts';
 import {isModuleRefs,type ModuleRefs} from './modules.ts';
 import {isContacts,isMessages,isActorPortrait,type ActorPortrait,type Contacts,type Messages} from './comms.ts';
 import { isMirror, type Mirror } from './mirror.ts';
 export type Vec3 = [number, number, number];
 export type DeviceState = 'active' | 'no_actor' | 'dead' | 'no_pda' | 'uncharged' | 'device_error';
-export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null }
+export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null; command?: CommandState|null }
 export interface Status { link: 'waiting'|'online'|'stale'; ageMs: number|null; telemetry: Telemetry|null }
-export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null }
+export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null; commandsEnabled?: boolean }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
 const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === 'number' && Number.isFinite(x));
 const numeric = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -15,6 +16,7 @@ export function isTelemetry(v: unknown): v is Telemetry {
   const t = v as Record<string, unknown>;
   if (t.schema !== 1 || t.kind !== 'data_link' || !numeric(t.seq) || !Number.isSafeInteger(t.seq) || t.seq < 1 || typeof t.state !== 'string' || !['active','no_actor','dead','no_pda','uncharged','device_error'].includes(t.state)) return false;
   if (!(t.pda === null || id(t.pda)) || !(t.charge === null || (numeric(t.charge) && t.charge >= 0 && t.charge <= 1)) || typeof t.charged !== 'boolean') return false;
+  if (t.command != null && (t.state !== 'active' || !isCommandState(t.command))) return false;
   if (t.modules != null && (t.state !== 'active' || !isModuleRefs(t.modules))) return false;
   if (t.portrait != null && (t.state !== 'active' || !isActorPortrait(t.portrait))) return false;
   if (t.contacts != null && (t.state !== 'active' || !isContacts(t.contacts))) return false;
@@ -31,5 +33,5 @@ export function parseFrame(raw: string): Telemetry|null {
 export function isLiveMessage(v: unknown): v is LiveMessage {
   if (!v || typeof v !== 'object') return false;
   const m = v as Partial<LiveMessage>, s = m.status;
-  return m.protocol === 1 && m.type === 'status' && numeric(m.session) && Number.isSafeInteger(m.session) && m.session >= 0 && (m.sampleHz === null || (numeric(m.sampleHz) && m.sampleHz >= 0)) && !!s && ['waiting','online','stale'].includes(s.link) && (s.ageMs === null || (numeric(s.ageMs) && s.ageMs >= 0)) && (s.link === 'online' ? isTelemetry(s.telemetry) : s.telemetry === null);
+  return (m.commandsEnabled === undefined || typeof m.commandsEnabled === 'boolean') && m.protocol === 1 && m.type === 'status' && numeric(m.session) && Number.isSafeInteger(m.session) && m.session >= 0 && (m.sampleHz === null || (numeric(m.sampleHz) && m.sampleHz >= 0)) && !!s && ['waiting','online','stale'].includes(s.link) && (s.ageMs === null || (numeric(s.ageMs) && s.ageMs >= 0)) && (s.link === 'online' ? isTelemetry(s.telemetry) : s.telemetry === null);
 }
