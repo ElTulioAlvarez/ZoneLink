@@ -1,0 +1,107 @@
+-- MK.V MODULES02: read-only snapshots, no native actions invoked.
+local specs={guide={interval=10000,max=4194304},taskboard={interval=2000,max=524288},radio={interval=1000,max=16384}}
+local cache,context,counter={},nil,0
+local epoch=tostring({}):gsub('[^%w]','')..tostring(os and os.time and os.time() or 0)
+local function get(f) local ok,v=pcall(f); if ok then return v end end
+local hexbytes={}
+for i=0,255 do hexbytes[string.char(i)]=string.format('%02x',i) end
+local function hx(v,cap)
+ if type(v)~='string' then return 'null' end
+ assert(#v<=cap,'text exceeds limit')
+ return '"'..v:gsub('.',hexbytes)..'"'
+end
+local function id(v) if type(v)=='string' and #v<=128 and v:match('^[%w_.%-]+$') and v~='.' and v~='..' then return '"'..v..'"' end return 'null' end
+local function num(v) if type(v)=='number' and v==v and math.abs(v)<1e12 then return (string.format('%.5f',v):gsub(',','.')) end return 'null' end
+local function bool(v) if type(v)=='boolean' then return tostring(v) end return 'null' end
+local function arr(t) return '['..table.concat(t,',')..']' end
+local function translated(s) local v=game.translate_string(s); if v~=s then return v end end
+local function guide()
+ local m=ui_pda_encyclopedia_tab; local ini=ini_file('plugins\\encyclopedia.ltx'); local root='encyclopedia'; local out={}; local seen={}
+ assert(ini:section_exist(root),'guide root missing')
+ local count=ini:line_count(root) or 0; assert(count<=128,'too many categories')
+ for i=0,count-1 do
+  local _,cat=ini:r_line(root,i,'','')
+  if type(cat)=='string' and ini:section_exist(cat) then
+   local n=ini:line_count(cat) or 0; assert(n<=4096,'too many entries')
+   for j=0,n-1 do
+    local _,key=ini:r_line(cat,j,'','')
+    if type(key)=='string' and not seen[key] and id(key)~='null' and id(cat)~='null' then
+     local note=key:find('encyclopedia__notes',1,true)~=nil
+     local unlocked=(note and m.is_unlocked_note(key)) or (not note and m.is_unlocked_article(key))
+     if unlocked==true then
+      seen[key]=true
+      local titlekey=get(function() return m.UpdateName(key) end) or key
+      local title=game.translate_string(titlekey)
+      local raw=game.translate_string(key..'_text')
+      local body=get(function() return m.UpdateDescr(key,raw) end)
+      local extra=translated(key..'_text2')
+      out[#out+1]='{"id":'..id(key)..',"category":'..id(cat)..',"titleHex":'..hx(title,1024)..',"bodyHex":'..hx(body,65536)..',"extraHex":'..hx(extra,65536)..',"icon":'..id(key..'_image')..'}'
+      assert(#out<=1024,'too many unlocked entries')
+     end
+    end
+   end
+  end
+ end
+ return '{"entries":'..arr(out)..'}'
+end
+local function taskboard()
+ local m=pda_taskboard; local data=m.get_data(); assert(type(data)=='table','no board')
+ local out,seen={},{}
+ for cat,list in pairs(data) do
+  if type(cat)=='string' and type(list)=='table' then
+   for _,task in ipairs(list) do
+    if type(task)=='table' and type(task.task_id)=='string' and type(task.npc_id)=='number' and id(cat)~='null' and id(task.task_id)~='null' then
+     local npc=level.object_by_id(task.npc_id); local key=cat..':'..task.task_id..':'..task.npc_id
+     if npc and not seen[key] then
+      seen[key]=true
+      local detail=get(function()return m.get_details(task)end) or {}; if type(detail)~='table' then detail={} end
+      out[#out+1]='{"category":'..id(cat)..',"id":'..id(task.task_id)..',"npc":'..num(task.npc_id)..',"nameHex":'..hx(get(function()return npc:character_name()end),1024)..',"portrait":'..id(get(function()return npc:character_icon()end))..',"blocked":'..bool(get(function()return dialogs.has_tasks_by_npc(npc)end))..',"titleHex":'..hx(detail.task_title,2048)..',"detailsHex":'..hx(detail.task_details,16384)..',"descriptionHex":'..hx(task.task_description,16384)..',"icon":'..id(detail.task_icon)..'}'
+      assert(#out<=256,'too many offers')
+     end
+    end
+   end
+  end
+ end
+ table.sort(out)
+ return '{"entries":'..arr(out)..'}'
+end
+local function upvalue(fn,key)
+ if type(fn)~='function' or not debug or type(debug.getupvalue)~='function' then return nil end
+ for i=1,64 do local name,v=debug.getupvalue(fn,i); if not name then break end; if name==key and (type(v)=='number' or type(v)=='boolean') then return v end end
+end
+local function radio()
+ local m=ui_pda_radio_tab; local p=m.get_plyr_param(); if type(p)~='table' then p={} end
+ return '{"radio":'..bool(upvalue(m.action_radio_start,'radio_state'))..',"channel":'..num(upvalue(m.action_radio_ch,'radio_selected'))..',"radioVolume":'..num(upvalue(m.action_radio_v_up,'radio_vol'))..',"playerVolume":'..num(upvalue(m.action_plyr_v_up,'plyr_vol'))..',"player":'..bool(p.state)..',"playing":'..bool(get(function()return p.now:playing()end))..',"loop":'..num(p.loop)..',"shuffle":'..bool(p.shuffle)..',"playlistHex":'..hx(p.playlist,1024)..',"trackHex":'..hx(p.display,2048)..',"lengthMs":'..num(get(function()return p.now:length()end))..',"playlists":'..num(get(m.get_num_of_plyr))..',"busy":'..bool(get(m.is_snd_playing))..'}'
+end
+local readers={guide=guide,taskboard=taskboard,radio=radio}
+local function update(kind,now)
+ local c=cache[kind] or {}; cache[kind]=c; local spec=specs[kind]
+ if c.last and now>=c.last and now-c.last<spec.interval then return c.ref end
+ c.last=now
+ local ok,body=pcall(readers[kind]); if not ok or type(body)~='string' or #body>spec.max-256 then
+  if not c.failed then pcall(function()printf('[ZoneLink-Modules] %s_CAPTURE_FAILED %s',kind,tostring(body):sub(1,150))end) end
+  c.ref,c.body,c.failed=nil,nil,true; return nil
+ end
+ if c.ref and body==c.body then return c.ref end
+ counter=counter+1
+ -- Use the alternate slot on each successful publication for this module.
+ local slot=c.slot=='a' and 'b' or 'a'; local ref=slot..'-'..epoch..'-'..counter
+ local path=getFS():update_path('$app_data_root$','zonelink-module-'..kind..'-'..slot..'.frame')
+ local wrote,err=pcall(function()
+  local f=assert(io.open(path,'wb')); local result,msg=f:write('{"schema":1,"kind":"'..kind..'","ref":"'..ref..'","data":'..body..'}\nEND:'..ref..'\n'); local closed,ce=f:close(); assert(result,msg);assert(closed,ce)
+ end)
+ if not wrote then c.ref,c.body=nil,nil; if not c.failed then pcall(function()printf('[ZoneLink-Modules] %s_WRITE_FAILED %s',kind,tostring(err):sub(1,150))end)end;c.failed=true;return nil end
+ if not c.ref then pcall(function()printf('[ZoneLink-Modules] %s_SNAPSHOT_OK',kind)end)end
+ c.slot,c.ref,c.body,c.failed=slot,ref,body,false; return ref
+end
+function reset() cache={};context=nil end
+function payload(actor,state,region,device)
+ if state~='active' then reset();return 'null' end
+ local now=time_global(); local ctx=tostring(get(function()return actor:id()end) or actor)..'|'..region..'|'..device
+ if ctx~=context then reset();context=ctx end
+ local refs={}
+ for _,kind in ipairs({'guide','taskboard','radio'}) do
+  local ref=update(kind,now); refs[#refs+1]='"'..kind..'":'..(ref and '"'..ref..'"' or 'null')
+ end
+ return '{'..table.concat(refs,',')..'}'
+end

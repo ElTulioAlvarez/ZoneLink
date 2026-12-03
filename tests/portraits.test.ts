@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {isActorPortrait,isContacts,isMessages} from '../packages/protocol/src/comms.ts';
+import {parseFrame} from '../packages/protocol/src/index.ts';
+import {parsePortraitRegistry} from '../packages/protocol/src/portraits.ts';
+const c={id:1,nameHex:'41',faction:'stalker',rank:'novice',reputation:0,reputationKey:'good',known:true,special:false};
+const n={id:1,timeHex:'31',captionHex:'41',bodyHex:'42',truncated:false};
+const a={schema:1,kind:'data_link',seq:1,state:'active',level:'l02_garbage',pda:'device_pda_1',charge:.8,charged:true,hour:15,minute:40,position:[1,2,3],direction:[0,0,1]};
+const raw=(v:object)=>JSON.stringify(v)+'\nEND:1\n';
+test('portrait identifiers are optional and strict',()=>{assert.ok(isContacts({schema:1,entries:[c]}));assert.ok(isContacts({schema:1,entries:[{...c,icon:'ui_inGame2_stalker_1'}]}));assert.equal(isContacts({schema:1,entries:[{...c,icon:'../escape'}]}),false);assert.ok(isMessages({schema:1,entries:[{...n,icon:null}]}));assert.equal(isMessages({schema:1,entries:[{...n,icon:'x'.repeat(129)}]}),false);assert.ok(isActorPortrait({icon:'ui_inGame2_stalker_1',nameHex:'41'}));});
+test('actor portrait cannot leak in restricted frames',()=>{const portrait={icon:'actor',nameHex:'41'};assert.ok(parseFrame(raw({...a,portrait})));assert.equal(parseFrame(raw({...a,state:'no_pda',pda:null,charge:null,charged:false,level:null,hour:null,minute:null,position:null,direction:null,portrait})),null);});
+test('portrait registry accepts only generated local paths',()=>{const image='a'.repeat(32)+'.webp';const r=parsePortraitRegistry({schema:1,icons:{actor:{image},other:{image:'https://example.com/x.webp'},bad:{image:'../secret.webp'}}});assert.equal(r.get('actor'),'/maps/portraits/'+image);assert.equal(r.size,1);assert.equal(parsePortraitRegistry({schema:2,icons:{actor:{image}}}).size,0);});

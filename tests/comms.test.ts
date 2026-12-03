@@ -1,0 +1,16 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {isContacts,isMessages,decodeEngineText} from '../packages/protocol/src/comms.ts';
+import {parseFrame} from '../packages/protocol/src/index.ts';
+import {readFrame} from '../apps/bridge/src/reader.ts';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const c={id:2,nameHex:'4a6f73c3a9',faction:'stalker',rank:'novice',reputation:600,reputationKey:'good',known:true,special:false};
+const n={id:1,timeHex:'31353a3430',captionHex:'4a6f73c3a9',bodyHex:'d09fd180d0b8d0b2d0b5d182',truncated:false};
+const active={schema:1,kind:'data_link',seq:1,state:'active',level:'l02_garbage',pda:'device_pda_1',charge:.8,charged:true,hour:15,minute:40,position:[1,2,3],direction:[0,0,1]};
+const raw=(x:object)=>JSON.stringify(x)+'\nEND:1\n';
+test('contacts and messages validate bounds and unique IDs',()=>{assert.ok(isContacts({schema:1,entries:[c]}));assert.ok(isMessages({schema:1,entries:[n]}));assert.equal(isContacts({schema:1,entries:[c,c]}),false);assert.equal(isMessages({schema:1,entries:[n,n]}),false);assert.equal(isMessages({schema:1,entries:[{...n,bodyHex:'zz'}]}),false);});
+test('comms data fails closed in restricted frames',()=>{const contacts={schema:1,entries:[c]},messages={schema:1,entries:[n]};assert.ok(parseFrame(raw({...active,contacts,messages})));const restricted={...active,state:'no_pda',pda:null,charge:null,charged:false,level:null,hour:null,minute:null,position:null,direction:null};assert.equal(parseFrame(raw({...restricted,contacts})),null);assert.equal(parseFrame(raw({...restricted,messages})),null);assert.ok(parseFrame(raw({...restricted,contacts:null,messages:null})));});
+test('engine byte decoding preserves UTF-8 and selected legacy encoding',()=>{assert.equal(decodeEngineText(c.nameHex),'José');assert.equal(decodeEngineText(n.bodyHex),'Привет');assert.equal(decodeEngineText('4a6f73e9'),'José');assert.equal(decodeEngineText('cff0e8e2e5f2','windows-1251'),'Привет');assert.equal(decodeEngineText(Buffer.from('%c[default]Hi\\n<test>').toString('hex')),'Hi\n<test>');});
+test('IPC accepts a large bounded comms frame and rejects oversized files',async()=>{const dir=await mkdtemp(join(tmpdir(),'zl-comms-'));try{const file=join(dir,'a.frame');const contacts={schema:1,entries:Array.from({length:50},(_,i)=>({...c,id:i,nameHex:'61'.repeat(128)}))};const messages={schema:1,entries:Array.from({length:16},(_,i)=>({...n,id:i+1,timeHex:'61'.repeat(80),captionHex:'61'.repeat(192),bodyHex:'61'.repeat(1024)}))};const frame=raw({...active,contacts,messages});assert.ok(Buffer.byteLength(frame)>4096);await writeFile(file,frame);assert.ok(await readFrame(file));await writeFile(file,'x'.repeat(96*1024+1));assert.equal(await readFrame(file),null);}finally{await rm(dir,{recursive:true,force:true});}});
