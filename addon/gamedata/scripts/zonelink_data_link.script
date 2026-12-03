@@ -26,6 +26,72 @@ local function vector(v)
     return '[' .. number(v.x) .. ',' .. number(v.y) .. ',' .. number(v.z) .. ']'
 end
 
+-- MIRROR: use the same authorized frame and bounded sampling interval.
+local mirror_cache, mirror_last, mirror_level, mirror_device, mirror_actor
+local MIRROR_INTERVAL = 2000
+local function reset_mirror()
+    mirror_cache, mirror_last, mirror_level, mirror_device, mirror_actor = nil, nil, nil, nil, nil
+end
+local function read_int(fn, nonnegative)
+    local ok, v = pcall(fn)
+    if not ok or type(v) ~= 'number' or v ~= v or math.abs(v) > 9007199254740991 or v % 1 ~= 0 or (nonnegative and v < 0) then return 'null' end
+    return string.format('%.0f', v)
+end
+local function read_id(fn)
+    local ok, v = pcall(fn)
+    if not ok or type(v) ~= 'string' or #v > 64 then return 'null' end
+    return json_id(v)
+end
+local stat_keys = {'emissions','psi_storms','killed_monsters','killed_stalkers','helicopters_downed','pdas_delivered','tasks_completed','stashes_found','boxes_smashed','artefacts_detected','wounded_helped','level_changes','enemies_surrendered','field_dressings'}
+local function capture_mirror(actor)
+    local stats = {}
+    local function add(key,fn) stats[#stats+1] = json_id(key)..':'..read_int(fn,true) end
+    for _, key in ipairs(stat_keys) do
+        add(key,function()
+            if not (game_statistics.actor_statistics and game_statistics.actor_statistics[key]) then return nil end
+            return game_statistics.get_statistic_count(key)
+        end)
+    end
+    add('visited_levels',function() return game_statistics.get_actor_visited_levels_count() end)
+    add('achievements',function() return game_achievements.get_achievements_unlocked_count() end)
+    add('achievements_total',function() return game_achievements.get_achievements_count() end)
+    add('articles',function() return ui_pda_encyclopedia_tab.get_articles_unlocked_count() end)
+    add('articles_total',function() return ui_pda_encyclopedia_tab.get_articles_count() end)
+    local factions = {'stalker','dolg','freedom','csky','ecolog','killer','army','bandit','monolith'}
+    local ok, comm = pcall(function() return get_actor_true_community() end)
+    if ok then
+        if comm == 'renegade' or comm == 'isg' then factions[9] = comm
+        elseif comm == 'greh' then factions[8] = comm end
+    end
+    local ids, goodwill, rows = {}, {}, {}
+    for _, f in ipairs(factions) do
+        ids[#ids+1] = json_id(f)
+        goodwill[#goodwill+1] = read_int(function() return relation_registry.community_goodwill(f,AC_ID) end)
+        local row = {}
+        for _, target in ipairs(factions) do
+            row[#row+1] = read_int(function() return relation_registry.community_relation(f,target) end)
+        end
+        rows[#rows+1] = '['..table.concat(row,',')..']'
+    end
+    return '{"schema":1,"stats":{'..table.concat(stats,',')..'},"money":'..read_int(function() return actor:money() end,true)
+        ..',"rank":'..read_id(function() return ranks.get_player_rank_name() end)
+        ..',"reputation":'..read_int(function() return ranks.get_player_reputation() end)
+        ..',"faction":'..read_id(function() return get_actor_true_community() end)
+        ..',"factions":['..table.concat(ids,',')..'],"goodwill":['..table.concat(goodwill,',')..'],"relations":['..table.concat(rows,',')..']'
+        ..',"friends":'..read_int(function() return game_relations.FRIENDS end)..',"enemies":'..read_int(function() return game_relations.ENEMIES end)..'}'
+end
+local function mirror_payload(actor,state,region,device)
+    if state ~= 'active' then reset_mirror(); return 'null' end
+    local now = time_global()
+    if not mirror_last or now < mirror_last or now-mirror_last >= MIRROR_INTERVAL or region ~= mirror_level or device ~= mirror_device or actor ~= mirror_actor then
+        local ok, result = pcall(capture_mirror,actor)
+        mirror_cache = ok and result or 'null'
+        mirror_last, mirror_level, mirror_device, mirror_actor = now, region, device, actor
+        if not ok then report('MIRROR_CAPTURE_FAILED '..tostring(result)) end
+    end
+    return mirror_cache or 'null'
+end
+
 local function capture()
     local actor = db.actor
     local state, section, charge, charged = "no_actor", nil, "null", false
@@ -51,12 +117,13 @@ local function capture()
             end
         end
     end
+    local mirror = mirror_payload(actor,state,region,section)
     return '{"schema":1,"kind":"data_link","seq":' .. seq
         .. ',"state":' .. json_id(state) .. ',"level":' .. region
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
         .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
-        .. ',"direction":' .. vector(dir) .. '}'
+        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. '}'
 end
 
 local function publish()
@@ -156,7 +223,10 @@ function on_game_start()
         callback_count, published_count = 0, 0
         diag_wall, diag_engine, diag_callbacks, diag_published = nil, nil, 0, 0
         diag_clock_warned, diag_error_warned = false, false
+        reset_mirror()
         RegisterScriptCallback("actor_on_update", update)
+        local registered = pcall(function() RegisterScriptCallback("on_game_load", reset_mirror) end)
+        if not registered then report("MIRROR_LOAD_CALLBACK_UNAVAILABLE") end
     end)
-    report(ok and "CALLBACK_REGISTERED DIAG_0.0.2b" or ("REGISTER_FAILED " .. tostring(err)))
+    report(ok and "CALLBACK_REGISTERED MIRROR_0.0.5-mirror02" or ("REGISTER_FAILED " .. tostring(err)))
 end

@@ -4,6 +4,7 @@ import { isLiveMessage, type LiveMessage } from '@zonelink/protocol';
 import './style.css';
 import {detectLocale,supportedLocale,translator,locales,localeNames,formatNumber,type Locale,type MessageKey} from '../../../packages/i18n/src/index';
 import { Cartographer } from './Cartographer';
+import { MirrorPanel } from './Mirror';
 type LanguagePreference = Locale | 'auto';
 function initialLanguage():LanguagePreference {
   const query=supportedLocale(new URL(location.href).searchParams.get('lang'));
@@ -37,12 +38,13 @@ function App(){
   const charge=t?.charge==null?null:t.charge*100;
   const link=tr(!connected?'wsOffline':s?.link??'waiting');
   const tabs:MessageKey[]=['areaMap','taskboard','statistics','relations','contacts','guide','radio','messages'];
+  const [tab,setTab]=useState<'areaMap'|'statistics'|'relations'>('areaMap');
   const [full,setFull]=useState(false);
   useEffect(()=>{const update=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',update);return()=>document.removeEventListener('fullscreenchange',update);},[]);
   const toggleFull=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});else void document.documentElement.requestFullscreen?.().catch(()=>{});};
-  return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.IV / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
-  <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map((tab,i)=><button key={tab} aria-current={i===0?'page':undefined} disabled={i!==0} title={i===0?tr('mapReady'):tr('pending')}>{tr(tab)}</button>)}</nav>
-  <Cartographer telemetry={t??null} locale={locale}/>
+  return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.V / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
+  <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map(key=><button key={key} aria-current={key===tab?'page':undefined} disabled={!['areaMap','statistics','relations'].includes(key)} onClick={()=>{if(key==='areaMap'||key==='statistics'||key==='relations')setTab(key);}} title={['areaMap','statistics','relations'].includes(key)?tr(key):tr('pending')}>{tr(key)}</button>)}</nav>
+  <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer telemetry={t??null} locale={locale}/></div>{tab!=='areaMap'&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} active={active} locale={locale}/> }
   <footer className="statusbar"><span className="sector" title={active?t.level??'':''}>{active?t.level:tr('noPosition')}</span><span className="coords">{['X','Y','Z'].map((a,i)=><span key={a}>{a} <b>{active?fmt(t.position?.[i]):'—'}</b></span>)}</span><span className="device" title={t?.pda??''}>{t?.pda??'PDA —'} · {t?tr(t.state):'—'}</span><span className="metrics-inline">{s?.link==='online'&&data?.sampleHz!=null?`${formatNumber(locale,data.sampleHz)} Hz`:'— Hz'} · {s?.ageMs==null?'—':`${s.ageMs} ms`} · #{t?.seq??'—'}</span></footer></main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
