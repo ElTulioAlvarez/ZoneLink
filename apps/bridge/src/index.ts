@@ -45,7 +45,7 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
   if(!originAllowed(req,kind,lan)||req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(403).end();return;}
   const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>2048){res.writeHead(413).end();return;}chunks.push(b);}
   let input:unknown;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{res.writeHead(400).end();return;}
-  const result=await commands.submit(input);res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({result:result.result,id:result.id}));return;
+  const result=await commands.submit(input);res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({result:result.result,id:result.id,quote:result.quote}));return;
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
  const match=/^\/api\/modules\/(guide|taskboard|radio|tactical)$/.exec(p);
@@ -83,7 +83,7 @@ async function loop(){
  catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
-server.listen(PORT,host,()=>{console.log(`ZONE//LINK TACTICAL 0.0.9-waypoint03\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nCOMMAND LINK ${commands.enabled?'ARMED':'READ ONLY'}\nReading ${dir}`);void loop();});
+server.listen(PORT,host,()=>{console.log(`ZONE//LINK TACTICAL 0.0.10-pathfinder01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nCOMMAND LINK ${commands.enabled?'ARMED':'READ ONLY'}\nReading ${dir}`);void loop();});
 if(lanServer&&lan)lanServer.listen(PORT,lan,()=>console.log(`LAN http://${lan}:${PORT}/\nSESSION CODE: ${secrets.code}\nPrivate trusted network only; HTTP is not encrypted.`));
 function stop(){running=false;clearTimeout(timer);for(const ws of wss.clients)ws.terminate();wss.close();for(const s of servers)if(s.listening)s.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);

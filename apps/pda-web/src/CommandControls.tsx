@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import type {Action,Command} from '../../../packages/protocol/src/commands';
+import {isTravelQuote,type Action,type Command} from '../../../packages/protocol/src/commands';
 import type {Locale} from '../../../packages/i18n/src/index';
 const strings:Record<Locale,string[]>={
  en:['Remote controls enabled','Read only / command link unavailable','Fetch tasks','Accept task','Confirm accepting this task in GAMMA?','Waiting for engine…','Native action dispatched; check the game state.','Task accepted by engine','Taskboard refreshed','Rejected or expired; refresh and check conditions.','Outcome uncertain. Check GAMMA before trying again.','Start','Stop','Previous','Next','Playlist','Repeat','Shuffle','Volume −','Volume +'],
@@ -12,8 +12,8 @@ export function useCommands(token:string|null,locale:Locale){
  const send=async(action:Action,params:Omit<Command,'token'|'action'>={})=>{
   if(!token||guard.current)return;guard.current=true;setPending(true);setResult('');
   const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),6500);
-  try{const res=await fetch('/api/commands',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,action,...params}),signal:controller.signal});const v=await res.json() as {result?:string};setResult(v.result??'uncertain');}catch{setResult('uncertain');}finally{clearTimeout(timer);guard.current=false;setPending(false);}
+  try{const res=await fetch('/api/commands',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,action,...params}),signal:controller.signal});const v=await res.json() as {result?:string;id?:string;quote?:unknown};setResult(v.result??'uncertain');return {result:v.result,id:v.id,quote:isTravelQuote(v.quote)?v.quote:undefined};}catch{setResult('uncertain');}finally{clearTimeout(timer);guard.current=false;setPending(false);}
  };
- const message=pending?l[5]:!result?'':result==='dispatched'?l[6]:result==='accepted'?l[7]:result==='refreshed'?l[8]:['uncertain','unconfirmed','engine_error'].includes(result)?l[10]:l[9];
+ const message=pending?l[5]:!result?'':result==='quoted'?'':result==='dispatched'?l[6]:result==='accepted'?l[7]:result==='refreshed'?l[8]:['uncertain','unconfirmed','engine_error'].includes(result)?l[10]:l[9];
  return {l,pending,enabled:!!token,send,message};
 }
