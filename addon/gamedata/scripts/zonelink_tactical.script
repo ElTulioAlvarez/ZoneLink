@@ -1,0 +1,131 @@
+-- TACTICAL01: native active tasks and registered map spots. No teleport or hidden-object lookup.
+local jobs,cursor,completed,building,last_scan,last_tick,transition_ids
+local hex={};for i=0,255 do hex[string.char(i)]=string.format('%02x',i) end
+local function hx(v,cap) if type(v)~='string' then return 'null' end;return '"'..v:sub(1,cap):gsub('.',hex)..'"' end
+local function ident(v) return type(v)=='string' and #v<=128 and v~='.' and v~='..' and v:match('^[%w_.%-]+$') end
+local function q(v) assert(ident(v),'invalid identifier');return '"'..v..'"' end
+local function arr(v) return '['..table.concat(v,',')..']' end
+local function safe(f) local ok,v=pcall(f);if ok then return v end end
+local function id(v) return type(v)=='number' and v>=0 and v<65535 and v%1==0 end
+local function finite(v) return type(v)=='number' and v==v and math.abs(v)<1e8 end
+local function vector(p) if not p or not finite(p.x) or not finite(p.y) or not finite(p.z) then return nil end;local function n(v)return (string.format('%.5f',v):gsub(',','.'))end;return '['..n(p.x)..','..n(p.y)..','..n(p.z)..']' end
+local taskspots={storyline_task_location=true,storyline_task_location_complex_timer=true,secondary_task_location=true,secondary_task_location_complex_timer=true}
+local guiders={storyline_task_on_guider=true,secondary_task_on_guider=true}
+local areas={fast_travel=true}
+local important={ui_pda2_trader_location=true,ui_pda2_mechanic_location=true,ui_pda2_barman_location=true,ui_pda2_scout_location=true,ui_pda2_quest_npc_location=true,ui_pda2_medic_location=true,ui_pda2_actor_box_location=true,ui_pda2_actor_sleep_location=true,ui_pda2_special_location=true,primary_object=true,campfire_lit=true,campfire_unlit=true,level_changer_up=true,level_changer_up_right=true,level_changer_right=true,level_changer_right_down=true,level_changer_down=true,level_changer_down_left=true,level_changer_left=true,level_changer_left_up=true}
+local stashes={treasure=true,treasure_searched=true,treasure_unique=true,treasure_player=true}
+local function registered(i,s) local v=safe(function()return level.map_has_object_spot(i,s)end);return v==true or type(v)=='number' and v>0 end
+local function spots(i,allowed)
+ local out={};if not id(i) then return out end
+ local native=safe(function()return level.map_get_object_spots_by_id(i)end)
+ if type(native)~='table' then return out end
+ for _,e in pairs(native) do if type(e)=='table' and allowed[e.spot_type] and registered(i,e.spot_type) then out[e.spot_type]=type(e.text)=='string' and e.text or '' end end
+ return out
+end
+local function location(i)
+ local o=safe(function()return alife_object(i)end);if not o then return end
+ local region=safe(function()return alife():level_name(game_graph():vertex(o.m_game_vertex_id):level_id())end)
+ if not ident(region) then return end
+ local p
+ if region==level.name() then p=safe(function()local n=level.object_by_id(i);return n and vector(n:position())end) end
+ return region,p or safe(function()return vector(o.position)end)
+end
+-- MAPSPOTS01-HF1: resolve texture IDs outside X-Ray using map-icons.ts.
+-- Never call the native XML parser from telemetry, even through pcall.
+local function encode_marker(i,s,hint,kind,taskid)
+ local region,p=location(i);if not region or not p then return nil end
+ if hint and hint~="" then hint=safe(function()return game.translate_string(hint)end) or hint end
+ if kind=='object' and s:match('^ui_pda2_.+_location$') and region==level.name() and (not hint or hint=='' or hint=='no hint' or hint:match('^st_ui_pda_legend_')) then
+  local name=safe(function()local npc=level.object_by_id(i);return npc and npc:character_name()end)
+  if type(name)=='string' and name~='' then hint=name end
+ end
+ return '{"id":'..i..',"spot":'..q(s)..',"kind":'..q(kind)..',"level":'..q(region)..',"position":'..p..',"hintHex":'..hx(hint,1024)..',"task":'..(taskid and q(taskid) or 'null')..',"icon":null}',region
+end
+local function capture_marker(i,allowed,kind,taskid,out)
+ local native=spots(i,allowed);local region
+ for s,hint in pairs(native) do local encoded,r=encode_marker(i,s,hint,kind,taskid);if encoded then out[#out+1]=encoded;region=r end end
+ return region
+end
+function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil end
+local function discover_transitions()
+ local ids={};local ok=pcall(function()
+  alife():iterate_objects(function(o)
+   local c=safe(function()return o:clsid()end)
+   if c~=nil and clsid and (c==clsid.level_changer or c==clsid.level_changer_s) then
+    local i=safe(function()return o.id end);if id(i) then ids[i]=true end
+   end
+  end)
+ end)
+ return ids,ok
+end
+local function begin(now)
+ jobs,building,cursor,last_scan={}, {},1,now;local seen={}
+ local function add(i,kind) if id(i) then local key=kind..':'..i;if not seen[key] then seen[key]=true;jobs[#jobs+1]={id=i,kind=kind} end end end
+ local caches=safe(function()return treasure_manager.caches end);if type(caches)=='table' then for i in pairs(caches) do add(i,'stash')end end
+ local smarts=safe(function()return db.smart_terrain_by_id end);if type(smarts)=='table' then for i in pairs(smarts)do add(i,'area')end end
+ local stories=safe(function()return db.story_by_id end);if type(stories)=='table' then for i in pairs(stories)do add(i,'area')end end
+ local sim=safe(function()return SIMBOARD.smarts_by_names end);if type(sim)=='table' then for _,o in pairs(sim)do add(safe(function()return o.id end),'area')end end
+ -- Only discover IDs here. Coordinates require a registered, allowlisted spot.
+ if not transition_ids then local ids,ok=discover_transitions();transition_ids=ids
+  pcall(function()printf('[ZoneLink-MapSpots] TRANSITION_REGISTRY %s',tostring(ok))end)
+ end
+ for i in pairs(transition_ids)do add(i,'object')end
+ local storage=safe(function()return db.storage end);if type(storage)=='table' then for i in pairs(storage)do add(i,'object')end end
+ local online=safe(function()return db.OnlineStalkers end);if type(online)=='table' then for _,i in pairs(online)do add(i,'object')end end
+ local fires=safe(function()return bind_campfire.campfires_all end);if type(fires)=='table' then for i in pairs(fires)do add(i,'object')end end
+ -- Previously known static candidates can also carry service and transition spots.
+ local count=#jobs;for n=1,count do if jobs[n].kind=='area' then add(jobs[n].id,'object')end end
+ assert(#jobs<=16384,'candidate limit')
+end
+function tick(now)
+ if last_tick and now<last_tick then reset() end
+ if last_tick and now-last_tick<100 then return end;last_tick=now
+ if not jobs and (not last_scan or now-last_scan>=10000) then begin(now) end
+ if jobs then
+  for n=1,64 do local j=jobs[cursor];if not j then break end;cursor=cursor+1
+   if next(spots(j.id,j.kind=='stash' and stashes or j.kind=='object' and important or areas)) then building[#building+1]={id=j.id,kind=j.kind} end
+  end
+  if cursor>#jobs then completed=building;jobs,building,cursor=nil,nil,nil end
+ end
+end
+local function active_task(actor,key,t)
+ if not ident(key) or not t then return nil end
+ local status=safe(function()return t.status end)
+ if status=='completed' or status=='fail' or status=='failed' then return nil end
+ local native=safe(function()return actor:get_task(key,true)end)
+ local state=safe(function()return actor:get_task_state(key)end)
+ if not native or task.in_progress==nil or state~=task.in_progress then return nil end
+ return native
+end
+function select_task(actor,key)
+ local tm=task_manager.get_task_manager();local t=tm.task_info[key];local native=active_task(actor,key,t)
+ if not native then return 'rejected' end
+ if actor:is_active_task(native) then return 'dispatched' end
+ actor:set_active_task(native)
+ return actor:is_active_task(native) and 'dispatched' or 'unconfirmed'
+end
+function capture()
+ local actor=db.actor;assert(actor and actor:alive() and actor:item_in_slot(8) and item_device.is_pda_charged(true),'PDA unavailable')
+ local tm=task_manager.get_task_manager();local registry=tm.task_info;assert(type(registry)=='table','task registry unavailable')
+ local tasks,markers={},{};local raw=0
+ for key,t in pairs(registry) do raw=raw+1;assert(raw<=512,'task limit')
+  local native=active_task(actor,key,t)
+  if native then
+   local selected=actor:is_active_task(native)==true
+   local story=safe(function()return t.storyline end)==true
+   local title=safe(function()return game.translate_string(t.current_title or t.title)end) or safe(function()return native:get_title()end)
+   local descr=safe(function()return game.translate_string(t.current_descr or t.descr)end)
+   tasks[#tasks+1]='{"id":'..q(key)..',"selected":'..tostring(selected)..',"storyline":'..tostring(story)..',"titleHex":'..hx(title,2048)..',"descriptionHex":'..hx(descr,16384)..'}'
+   local target=safe(function()return t.current_target end)
+   if id(target) then local region=capture_marker(target,taskspots,'task',key,markers)
+    if selected and region and region~=level.name() then local g=safe(function()return task_objects.get_guider(region)end);if id(g) then capture_marker(g,guiders,'guider',key,markers)end end
+   end
+  end
+ end
+ -- Recheck each previously discovered native spot before resolving any coordinates.
+ for _,m in ipairs(completed or {}) do
+  capture_marker(m.id,m.kind=='stash' and stashes or m.kind=='object' and important or areas,m.kind,nil,markers)
+ end
+ assert(#markers<=4096,'marker limit');table.sort(tasks);table.sort(markers)
+ return '{"tasks":'..arr(tasks)..',"markers":'..arr(markers)..',"areasReady":'..tostring(completed~=nil)..'}'
+end

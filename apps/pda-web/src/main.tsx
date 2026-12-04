@@ -1,13 +1,15 @@
+import {regionName,deviceName} from '../../../packages/i18n/src/game-labels';
 import {ModulesPanel} from './Modules';
 import {usePortraitRegistry} from './Portrait';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isLiveMessage, type LiveMessage } from '@zonelink/protocol';
 import './style.css';
-import {detectLocale,supportedLocale,translator,locales,localeNames,formatNumber,type Locale,type MessageKey} from '../../../packages/i18n/src/index';
+import {detectLocale,supportedLocale,translator,locales,localeNames,formatNumber,type Locale} from '../../../packages/i18n/src/index';
 import { Cartographer } from './Cartographer';
 import { MirrorPanel } from './Mirror';
 import { CommsPanel } from './Comms';
+import './mobile.css';
 type LanguagePreference = Locale | 'auto';
 function initialLanguage():LanguagePreference {
   const query=supportedLocale(new URL(location.href).searchParams.get('lang'));
@@ -15,7 +17,6 @@ function initialLanguage():LanguagePreference {
   try{return supportedLocale(localStorage.getItem('zonelink.language'))??'auto';}catch{return 'auto';}
 }
 function App(){
-  const registry=usePortraitRegistry();
   const [language,setLanguage]=useState<LanguagePreference>(initialLanguage),[autoLocale,setAutoLocale]=useState(()=>detectLocale(navigator.languages??[navigator.language]));
   const locale=language==='auto'?autoLocale:language, tr=translator(locale);
   useEffect(()=>{document.documentElement.lang=locale;document.title=`ZONE//LINK — ${tr('fieldTerminal')}`;},[locale]);
@@ -41,15 +42,17 @@ function App(){
   const clock=active&&t.hour!==null&&t.minute!==null?`${String(t.hour).padStart(2,'0')}:${String(t.minute).padStart(2,'0')}`:'—';
   const charge=t?.charge==null?null:t.charge*100;
   const link=tr(!connected?'wsOffline':s?.link??'waiting');
-  const tabs:MessageKey[]=['areaMap','taskboard','statistics','relations','contacts','guide','radio','messages'];
+  const tabs=['areaMap','taskboard','statistics','relations','contacts','guide','radio','messages'] as const;
   const [tab,setTab]=useState<'areaMap'|'statistics'|'relations'|'contacts'|'messages'|'guide'|'taskboard'|'radio'>('areaMap');
+  const registry=usePortraitRegistry(active===true);
   const [full,setFull]=useState(false);
   useEffect(()=>{const update=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',update);return()=>document.removeEventListener('fullscreenchange',update);},[]);
   const toggleFull=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});else void document.documentElement.requestFullscreen?.().catch(()=>{});};
-  return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.VI / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
+  return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.VII / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
   <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map(key=><button key={key} aria-current={key===tab?'page':undefined} disabled={!['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)} onClick={()=>{if(key==='areaMap'||key==='statistics'||key==='relations'||key==='contacts'||key==='messages'||key==='guide'||key==='taskboard'||key==='radio')setTab(key);}} title={['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)?tr(key):tr('pending')}>{tr(key)}</button>)}</nav>
-  <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer telemetry={t??null} locale={locale}/></div>{(tab==='statistics'||tab==='relations')&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} portrait={active?t.portrait??null:null} registry={registry} active={active} locale={locale}/> }{(tab==='contacts'||tab==='messages')&&<CommsPanel tab={tab} contacts={active?t.contacts??null:null} messages={active?t.messages??null:null} registry={registry} active={active} locale={locale}/>}
+  <nav className="compact-tabs" aria-label={tr('modules')}><select className="module-picker" aria-label={tr('modules')} value={tab} onChange={e=>{const next=tabs.find(k=>k===e.target.value);if(next)setTab(next);}}>{tabs.map(k=><option key={k} value={k}>{tr(k)}</option>)}</select><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select></nav>
+  <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer icons={registry} visible={tab==='areaMap'} telemetry={t??null} locale={locale} session={data?.session??0} commandToken={active&&data?.commandsEnabled?t.command?.token??null:null}/></div>{(tab==='statistics'||tab==='relations')&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} portrait={active?t.portrait??null:null} registry={registry} active={active} locale={locale}/> }{(tab==='contacts'||tab==='messages')&&<CommsPanel tab={tab} contacts={active?t.contacts??null:null} messages={active?t.messages??null:null} registry={registry} active={active} locale={locale}/>}
   {(tab==='guide'||tab==='taskboard'||tab==='radio')&&<ModulesPanel key={tab} kind={tab} commandToken={active&&data?.commandsEnabled?t.command?.token??null:null} refId={active?t.modules?.[tab]??null:null} session={data?.session??0} active={active} locale={locale} registry={registry}/>}
-  <footer className="statusbar"><span className="sector" title={active?t.level??'':''}>{active?t.level:tr('noPosition')}</span><span className="coords">{['X','Y','Z'].map((a,i)=><span key={a}>{a} <b>{active?fmt(t.position?.[i]):'—'}</b></span>)}</span><span className="device" title={t?.pda??''}>{t?.pda??'PDA —'} · {t?tr(t.state):'—'}</span><span className="metrics-inline">{s?.link==='online'&&data?.sampleHz!=null?`${formatNumber(locale,data.sampleHz)} Hz`:'— Hz'} · {s?.ageMs==null?'—':`${s.ageMs} ms`} · #{t?.seq??'—'}</span></footer></main>;
+  <footer className="statusbar"><span className="sector" title={active?t.level??'':''}>{active?regionName(t.level,locale):tr('noPosition')}</span><span className="coords">{['X','Y','Z'].map((a,i)=><span key={a}>{a} <b>{active?fmt(t.position?.[i]):'—'}</b></span>)}</span><span className="device" title={t?.pda??''}>{deviceName(t?.pda,locale)} · {t?tr(t.state):'—'}</span><span className="metrics-inline">{s?.link==='online'&&data?.sampleHz!=null?`${formatNumber(locale,data.sampleHz)} Hz`:'— Hz'} · {s?.ageMs==null?'—':`${s.ageMs} ms`} · #{t?.seq??'—'}</span></footer></main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

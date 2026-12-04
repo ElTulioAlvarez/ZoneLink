@@ -1,0 +1,39 @@
+/* Keep the desktop layout; compact mode is a viewport decision, not a device sniff. */
+.compact-tabs,.carto-compact,.compact-guide-select{display:none}
+.carto-control-panel{display:flex;flex-direction:column;gap:4px;min-width:0}
+.carto-toolbar strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.carto-stage{isolation:isolate}
+@media (max-width:800px), (max-height:500px) and (orientation:landscape){
+ .terminal{padding:4px;gap:3px;padding-top:max(4px,env(safe-area-inset-top));padding-bottom:max(4px,env(safe-area-inset-bottom));padding-left:max(4px,env(safe-area-inset-left));padding-right:max(4px,env(safe-area-inset-right))}
+ .terminal-head{padding:3px 6px;gap:5px;min-height:38px}
+ .brand h1{font-size:clamp(17px,5vw,25px);letter-spacing:-.07em}.brand small{display:none}
+ .head-status{gap:6px;font-size:11px}.head-status>span:first-child{max-width:76px;font-size:10px}.head-status .language-picker{display:none}.head-status button{min-height:34px;min-width:36px;padding:3px;font-size:18px}
+ .pda-tabs{display:none}.compact-tabs{display:flex;align-items:center;gap:5px;min-width:0}
+ .compact-tabs select,.carto-compact select,.compact-guide-select{background:#242e20;color:#d2dbb7;border:1px solid #65754d;min-width:0;font:inherit;padding:5px 7px;min-height:38px}
+ .compact-tabs .module-picker{flex:1;width:0}.compact-tabs .language-picker{display:block;max-width:110px;flex:0 1 105px;font-size:11px}
+ .statusbar{gap:2px 8px;flex-wrap:nowrap;font-size:10px;padding:3px 5px;overflow:hidden}.statusbar .sector{max-width:40%}.statusbar .coords,.statusbar .device{display:none}.statusbar .metrics-inline{margin-left:auto}
+ .cartographer{position:relative;gap:3px;padding:3px;min-height:0}.carto-title{display:none}
+ .carto-compact{display:flex;gap:4px;align-items:center;min-width:0;flex:none}
+ .carto-compact select{flex:1;width:0}.carto-compact button{min-width:42px;min-height:38px;padding:4px 9px;white-space:nowrap}
+ .carto-control-panel{display:none;position:absolute;z-index:5;top:45px;left:3px;right:3px;max-height:calc(100% - 49px);overflow:auto;overscroll-behavior:contain;padding:8px;background:#1b2318;border:1px solid #82965b;box-shadow:0 5px 16px #0008;gap:8px}
+ .carto-control-panel.open{display:flex}.carto-control-panel .carto-nav label{display:none}.carto-nav button,.tactical-row button,.tactical-row select{min-height:40px;padding:5px 8px;font-size:12px}
+ .tactical-row{gap:5px}.tactical-row>select{flex:1 0 100%;max-width:100%;width:100%}.tactical-row label select{max-width:100%;min-height:40px}.tactical-details{max-height:180px;overflow:auto;font-size:12px}
+ .carto-toolbar{flex-wrap:nowrap;gap:4px;padding:0;min-height:36px}.carto-toolbar>span{display:none}.carto-toolbar strong{flex:1;font-size:11px}.carto-actions{gap:3px;flex:none}.carto-actions button{min-height:36px;min-width:34px;padding:3px 6px;font-size:11px}
+ .carto-readout{font-size:10px;flex-wrap:nowrap;gap:4px;overflow:hidden}.carto-readout>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.carto-readout>span:last-child{display:none}
+ .ruler-y{width:32px}.ruler-x{height:18px}.ruler-x b{left:36px}.ruler-x span{height:15px}.map-ruler{font-size:9px}
+ .mirror-panel{gap:5px;padding:5px}.mirror-heading,.comms-heading{gap:4px}.comms-encoding span{display:none}.modules-controls select,.modules-controls input,.comms-controls input,.comms-controls select{min-height:36px;font:inherit;padding:5px;color:inherit;background:#242e20;border:1px solid #65754d}
+ .modules-controls{gap:4px}.modules-controls select{max-width:49%}.modules-controls input{min-width:70px}.guide-layout{display:flex;flex-direction:column;gap:4px}.guide-list{display:none}.compact-guide-select{display:block;width:100%;flex:none}.guide-article{flex:1;min-height:0}.guide-art{max-height:220px}.engine-text{overflow-wrap:anywhere}
+ .command-status{gap:4px;padding:4px}.command-status button,.command-buttons button,.offer-card button,.radio-dial button{min-height:40px;padding:5px 8px}.command-status>span:first-child{font-size:10px}.command-status [role=status]{font-size:10px}.radio-card{padding:6px}.radio-dial{padding:4px}
+}
+@media (max-height:500px) and (orientation:landscape){
+ .terminal{gap:2px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}.terminal-head{grid-column:1;min-height:32px;padding:1px 5px}.brand h1{font-size:20px}.head-status button{min-height:30px}.compact-tabs{grid-column:2}.terminal .map-slot>.cartographer,.terminal>.mirror-panel,.terminal>.statusbar{grid-column:1/-1}.compact-tabs select{min-height:32px;padding:2px 5px}.statusbar{font-size:9px;padding:2px 4px}
+ .carto-compact select,.carto-compact button{min-height:32px;padding:2px 6px}.carto-control-panel{top:37px;max-height:calc(100% - 40px);max-width:480px;left:auto;width:min(calc(100% - 6px),480px)}
+ .carto-toolbar{min-height:32px}.carto-actions button{min-height:32px;padding:2px 5px}.carto-readout{font-size:9px}.radio-layout{grid-template-columns:repeat(2,minmax(0,1fr))}.guide-art{max-height:160px}
+ .mirror-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:360px){.head-status>span:first-child{max-width:50px}.brand h1{font-size:17px}.head-status{gap:3px}.carto-actions button{min-width:29px;padding:3px}.carto-toolbar strong{font-size:10px}}
+@media (max-height:500px) and (orientation:landscape){
+ .cartographer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+ .carto-compact{grid-column:1;grid-row:1}.carto-toolbar{grid-column:2;grid-row:1}.carto-stage{grid-column:1/-1;grid-row:2}.carto-readout{grid-column:1/-1;grid-row:3}.carto-message{grid-column:1/-1;grid-row:2}
+ .tactical-inspect{position:absolute;bottom:20px;left:4px;right:4px;z-index:3;background:#1b2318;border:1px solid #65754d;padding:4px}
+}
