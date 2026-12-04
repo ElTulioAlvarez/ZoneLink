@@ -54,7 +54,7 @@ def build(layers,config_folders,texture_folders,stage):
             for key,tex,rect in parse_xml(f): definitions[key].add((tex,rect))
         except Exception as e: warnings.append(f'{name}: {e}')
     def relevant(key,tex):
-        return key in ('ui_hud_icon_sleep','ui_pda2_exit_point','ui_campfire_icon_lit','ui_campfire_icon_unlit') or bool(re.search(r'portrait|portret|npc|icon_news|newsmanager|iconstotal',tex,re.I) or re.match(r'ui_(npc_|iconsNpc|inGame2_|icon_news|inGame3_)',key,re.I) or key.startswith('encyclopedia_'))
+        return key in ('ui_hud_icon_sleep','ui_pda2_exit_point','ui_campfire_icon_lit','ui_campfire_icon_unlit','ui_pda2_squad_leader','ui_pda2_common_actor','ui_mmap_common_actor','ui_mapspot_skull_large','ui_AlphaLion_XCorpseMarker-large') or bool(re.search(r'portrait|portret|npc|icon_news|newsmanager|iconstotal',tex,re.I) or re.match(r'ui_(npc_|iconsNpc|inGame2_|icon_news|inGame3_)',key,re.I) or key.startswith('encyclopedia_'))
     selected={k:next(iter(v)) for k,v in definitions.items() if len(v)==1 and relevant(k,next(iter(v))[0])}
     bytex=collections.defaultdict(list)
     for k,(t,r) in selected.items():bytex[t].append((k,r))

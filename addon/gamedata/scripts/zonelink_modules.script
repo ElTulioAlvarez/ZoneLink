@@ -74,11 +74,22 @@ local function radio()
  return '{"radio":'..bool(upvalue(m.action_radio_start,'radio_state'))..',"channel":'..num(upvalue(m.action_radio_ch,'radio_selected'))..',"radioVolume":'..num(upvalue(m.action_radio_v_up,'radio_vol'))..',"playerVolume":'..num(upvalue(m.action_plyr_v_up,'plyr_vol'))..',"player":'..bool(p.state)..',"playing":'..bool(get(function()return p.now:playing()end))..',"loop":'..num(p.loop)..',"shuffle":'..bool(p.shuffle)..',"playlistHex":'..hx(p.playlist,1024)..',"trackHex":'..hx(p.display,2048)..',"lengthMs":'..num(get(function()return p.now:length()end))..',"playlists":'..num(get(m.get_num_of_plyr))..',"busy":'..bool(get(m.is_snd_playing))..'}'
 end
 local readers={guide=guide,taskboard=taskboard,radio=radio,tactical=function()return zonelink_tactical.capture()end}
+-- Slow-path diagnostics only; do not change the bridge freshness or authorization rules.
+local last_slow={}
+local function clock_ms()
+ local ok,v=pcall(function()return os.clock()*1000 end);return ok and type(v)=='number' and v or nil
+end
+local function report_slow(phase,started,now)
+ local ended=clock_ms();if not started or not ended or ended-started<100 then return end
+ local prior=last_slow[phase];if prior and now>=prior and now-prior<10000 then return end
+ last_slow[phase]=now
+ pcall(function()printf('[ZoneLink-Perf] %s elapsed_ms=%.1f',phase,ended-started)end)
+end
 local function update(kind,now)
  local c=cache[kind] or {}; cache[kind]=c; local spec=specs[kind]
  if c.last and now>=c.last and now-c.last<spec.interval then return c.ref end
  c.last=now
- local ok,body=pcall(readers[kind]); if not ok or type(body)~='string' or #body>spec.max-256 then
+ local started=clock_ms();local ok,body=pcall(readers[kind]);report_slow(kind..'_capture',started,now); if not ok or type(body)~='string' or #body>spec.max-256 then
   if not c.failed then pcall(function()printf('[ZoneLink-Modules] %s_CAPTURE_FAILED %s',kind,tostring(body):sub(1,150))end) end
   c.ref,c.body,c.failed=nil,nil,true; return nil
  end
@@ -99,7 +110,7 @@ function payload(actor,state,region,device)
  if state~='active' then reset();return 'null' end
  local now=time_global(); local ctx=tostring(get(function()return actor:id()end) or actor)..'|'..region..'|'..device..'|'..tostring(get(function()return actor:item_in_slot(8):id()end) or '-')
  if ctx~=context then reset();context=ctx end
- local tactical_ok=pcall(function()zonelink_tactical.tick(now)end)
+ local started=clock_ms();local tactical_ok=pcall(function()zonelink_tactical.tick(now)end);report_slow('tactical_tick',started,now)
  if not tactical_ok then pcall(function()zonelink_tactical.reset()end);cache.tactical=nil end
  local refs={}
  for _,kind in ipairs({'guide','taskboard','radio','tactical'}) do

@@ -1,5 +1,5 @@
-import {memo,useState} from 'react';
-import {mapIcon,markerVisual} from '../../../packages/map-engine/src/map-icons';
+import {memo,useState,useId} from 'react';
+import {mapIcon,markerVisual,patrolTint,markerTint} from '../../../packages/map-engine/src/map-icons';
 import type {TacticalMarker} from '../../../packages/protocol/src/modules';
 import type {PortraitRegistry} from './Portrait';
 
@@ -8,16 +8,21 @@ export const MapSpotIcon=memo(function MapSpotIcon({marker:m,registry,selected,i
  const [failed,setFailed]=useState<string|undefined>();
  const {radius,iconSize,color,highlight}=markerVisual(m,atlas,selected,inspected);
  const native=!!src&&failed!==src;
+ const maskId=useId().replace(/[^a-zA-Z0-9_-]/g,'_');
+ const tint=markerTint(m);
  const fallbackScale=iconSize/18;
  return <g pointerEvents="none">
   {/* Screen-space backing; do not modify or recolor the original texture. */}
   <circle r={radius+1.5} fill="#080c08" fillOpacity=".92"/>
   <circle r={radius} fill="#182019" fillOpacity=".92" stroke={color} strokeWidth={highlight?2.1:1.35}/>
   {highlight&&<circle r={radius+3.5} fill="none" stroke={selected?'#fff0a0':'#e3efd2'} strokeWidth="1.5"/>}
-  {native?<image href={src} x={-iconSize/2} y={-iconSize/2} width={iconSize} height={iconSize} transform={`rotate(${rotation})`} onError={()=>setFailed(src)}/>:<g transform={`scale(${fallbackScale})`}><Fallback marker={m} rotation={rotation} color={color} selected={selected}/></g>}
+  {native&&tint?<><defs><mask id={maskId} maskUnits="userSpaceOnUse" x={-iconSize/2} y={-iconSize/2} width={iconSize} height={iconSize} style={{maskType:'alpha'}}><image href={src} x={-iconSize/2} y={-iconSize/2} width={iconSize} height={iconSize} onError={()=>setFailed(src)}/></mask></defs><rect x={-iconSize/2} y={-iconSize/2} width={iconSize} height={iconSize} fill={tint} mask={`url(#${maskId})`}/></>:native?<image href={src} x={-iconSize/2} y={-iconSize/2} width={iconSize} height={iconSize} transform={`rotate(${rotation})`} onError={()=>setFailed(src)}/>:<g transform={`scale(${fallbackScale})`}><Fallback marker={m} rotation={rotation} color={color} selected={selected}/></g>}
  </g>;
-});
+} ,(a,b)=>a.registry===b.registry&&a.selected===b.selected&&a.inspected===b.inspected&&a.atlas===b.atlas&&a.marker.kind===b.marker.kind&&a.marker.spot===b.marker.spot&&a.marker.icon===b.marker.icon);
 function Fallback({marker:m,rotation,color,selected}:{marker:TacticalMarker;rotation:number;color:string;selected:boolean}){
+ if(m.kind==='corpse')return m.spot.endsWith('dot')?<circle r="4" fill={color}/>:m.spot.endsWith('skul')?<g fill={color}><circle cy="-2" r="5"/><rect x="-3" y="1" width="6" height="5"/><circle cx="-2" cy="-2" r="1.3" fill="#10160e"/><circle cx="2" cy="-2" r="1.3" fill="#10160e"/></g>:<path d="M-5 -5L5 5M5 -5L-5 5" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>;
+ if(m.kind==='patrol'&&m.spot.startsWith('squadmate_'))return <circle r="4.5" fill={patrolTint(m.spot)??color} stroke={color}/>;
+ if(m.kind==='patrol')return <path d="M0 -8L2.4 -2.5L8 -2.5L3.6 1L5.2 7L0 3.5L-5.2 7L-3.6 1L-8 -2.5L-2.4 -2.5Z" fill={patrolTint(m.spot)??color} stroke={color} strokeWidth="1"/>;
  if(m.kind==='object'){
   if(m.spot.startsWith('level_changer_'))return <g transform={`rotate(${rotation})`} stroke={color} fill="#171e16" strokeWidth="1.5"><path d="M-5 0L0 -6L5 0H2V6H-2V0Z" fill={color}/></g>;
   if(m.spot.startsWith('campfire_'))return <g stroke={color} strokeWidth="1.5" fill="none"><path d="M0 -8C5 -3 7 0 5 4Q0 9 -5 4Q-8 0 -3 -4L-2 0Z"/><path d="M-6 8L6 8"/></g>;
