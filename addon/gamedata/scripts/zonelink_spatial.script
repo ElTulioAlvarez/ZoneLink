@@ -1,0 +1,62 @@
+-- WAYPOINT03: resolver from field-validated VERTEX PROBE 02. No side effects.
+local MAX_GRAPH = 16384
+local function finite(n) return type(n)=='number' and n==n and n~=math.huge and n~=-math.huge end
+local function valid_lvid(n) return finite(n) and n>=0 and n<4294967295 and n==math.floor(n) end
+
+-- Mirrors UIMapWnd.cpp: closest graph point in X/Z, restricted to the map level.
+function resolve(map_name, x, z, actor)
+    if type(map_name)~='string' or not finite(x) or not finite(z) then return nil,'bad_input' end
+    local current = level.name()
+    local y,lvid,mode = 0,nil,'graph_fallback'
+    if map_name==current then
+        local box=level.get_bounding_volume()
+        local lo,hi=box.min,box.max
+        if not (finite(lo.y) and finite(hi.y) and hi.y>lo.y) then return nil,'bad_bounds' end
+        if x<lo.x or x>hi.x or z<lo.z or z>hi.z then return nil,'outside_bounds' end
+        local ray=hi.y-lo.y
+        local start=vector():set(x,hi.y,z)
+        local down=vector():set(0,-1,0)
+        local hit=rq_result()
+        -- rqtStatic == 2 in the engine export; same static ray as the PDA.
+        if level.ray_pick(start,down,ray,2,hit,actor) then
+            if not finite(hit.range) or hit.range<0 or hit.range>ray then return nil,'bad_ray_range' end
+            y=hi.y-hit.range
+            local id=level.vertex_id(vector():set(x,y,z))
+            if valid_lvid(id) then lvid=id; mode='ray' end
+        end
+    end
+    local graph=game_graph()
+    if not graph then return nil,'no_graph' end
+    local gvid,best_dist,best_y,best_lv=nil,math.huge,nil,nil
+    local names={}
+    local complete=false
+    local sim=alife()
+    if not sim then return nil,'no_alife' end
+    for id=0,MAX_GRAPH do
+        if not graph:valid_vertex_id(id) then complete=true; break end
+        if id==MAX_GRAPH then break end
+        local v=graph:vertex(id)
+        if v then
+            local lid=v:level_id()
+            if names[lid]==nil then names[lid]=sim:level_name(lid) or false end
+            if names[lid]==map_name then
+                local p=v:level_point()
+                if p and finite(p.x) and finite(p.y) and finite(p.z) then
+                    local dx,dz=x-p.x,z-p.z
+                    local d=dx*dx+dz*dz
+                    if d<best_dist then
+                        gvid,best_dist,best_y,best_lv=id,d,p.y,v:level_vertex_id()
+                    end
+                end
+            end
+        end
+    end
+    if not complete then return nil,'graph_limit' end
+    if gvid==nil then return nil,'no_graph_vertex' end
+    if lvid==nil then
+        if not valid_lvid(best_lv) then return nil,'bad_fallback_vertex' end
+        lvid,y=best_lv,best_y
+    end
+    return {y=y,lvid=lvid,gvid=gvid,mode=mode,graph_distance=math.sqrt(best_dist)}
+end
+

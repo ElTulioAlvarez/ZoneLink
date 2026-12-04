@@ -4,3 +4,32 @@
 .tactical-controls{display:flex;flex-direction:column;gap:3px;min-width:0;color:#c9d8ad;font-size:11px}.tactical-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}.tactical-row button,.tactical-row select,.tactical-inspect button{font:inherit;color:#c9d8ad;background:#242e20;border:1px solid #65754d;padding:4px 6px;min-height:26px}.tactical-row button[aria-pressed=true]{background:#435a30}.tactical-row button:disabled{opacity:.45}.tactical-row>select{min-width:0;max-width:min(420px,75vw);flex:1}.tactical-row label select{max-width:135px}.tactical-details{max-height:90px;overflow:auto;border:1px solid #48543b;padding:5px;white-space:pre-wrap}.tactical-details small{color:#e0ad6f}.tactical-marker{cursor:pointer}.tactical-inspect{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:11px;color:#d2dbb7;min-width:0}.tactical-inspect span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tactical-inspect button{padding:1px 6px;min-height:20px}@media(max-height:440px) and (orientation:landscape){.tactical-row button,.tactical-row select{min-height:21px;padding:2px 4px}.tactical-details{max-height:44px}.tactical-row{font-size:9px}}
 
 .tactical-inspect-label{display:flex;flex-direction:column;min-width:0;flex:1}.tactical-inspect-label small{color:#a5b08c}.tactical-inspect select{max-width:48%;min-width:0;color:#c9d8ad;background:#242e20;border:1px solid #65754d;font:inherit;padding:4px}.tactical-inspect-label span{display:block}
+
+/* WAYPOINT01: compact heading-relative guidance; separate from the map SVG. */
+.carto-navigation{display:flex;align-items:center;gap:8px;min-width:0;padding:4px 6px;border:1px solid #687650;background:#20291b;color:#e4d780;font-size:11px;font-variant-numeric:tabular-nums}.nav-arrow{font-size:20px;line-height:1;width:23px;text-align:center;flex:none}.nav-summary{min-width:0;flex:1;display:flex;flex-direction:column}.nav-summary strong,.nav-summary small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nav-summary small{color:#b8c5a1}.carto-navigation>span{flex:none}.carto-navigation>span:only-child{flex:1;min-width:0;white-space:normal}@media(max-height:440px) and (orientation:landscape){.carto-navigation{padding:2px 4px;font-size:10px}.nav-arrow{font-size:16px}.nav-summary small{display:none}}
+.waypoint-editor{flex-wrap:wrap;min-width:0}.waypoint-form{display:flex;flex-wrap:wrap;gap:.35rem;align-items:end;min-width:0;max-width:100%;flex:1 1 100%}.waypoint-form label{display:flex;flex-direction:column;flex:1 1 12rem;min-width:0}.waypoint-form input,.waypoint-form textarea{width:100%;min-width:0;font:inherit;color:inherit;background:#171e14;border:1px solid #65754d;padding:.35rem}.tactical-inspect{flex-wrap:wrap}.waypoint-editor small{white-space:normal}
+
+/* WAYPOINT02 mobile hotfix: native top-layer modal escapes clipped tactical menu. */
+.waypoint-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;padding:14px;color:#d2dbb7;background:#181d15;border:1px solid #82965b;box-shadow:0 8px 30px #0009;font:inherit;font-size:14px}
+.waypoint-dialog::backdrop{background:#080c08b8}
+.waypoint-dialog-form{display:flex;flex-direction:column;gap:12px;min-width:0}
+.waypoint-dialog-form header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.waypoint-dialog-form header strong{overflow-wrap:anywhere}
+.waypoint-dialog-form label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.waypoint-dialog-form input,.waypoint-dialog-form textarea{box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%;font:inherit;font-size:16px;line-height:1.35;color:#d2dbb7;background:#10160e;border:1px solid #65754d;padding:8px;user-select:text;touch-action:auto}
+.waypoint-dialog-form textarea{resize:vertical;min-height:60px}
+.waypoint-dialog-form button{min-height:44px;min-width:44px;font-size:14px;touch-action:manipulation}
+.waypoint-dialog-actions{display:flex;gap:8px;flex-wrap:wrap}.waypoint-dialog-actions button{flex:1 1 100px}.waypoint-dialog-form small{white-space:normal;overflow-wrap:anywhere}
+.waypoint-dialog-form :focus-visible{outline:2px solid #d3ebae;outline-offset:2px}
+@media(max-height:500px) and (orientation:landscape){.waypoint-dialog{padding:8px}.waypoint-dialog-form{gap:6px}.waypoint-dialog-form textarea{min-height:44px}.waypoint-dialog-form button{min-height:36px}}
+
+.waypoint-placement { flex-wrap: wrap; }
+.waypoint-placement .tactical-inspect-label { min-width: 0; flex: 1 1 180px; }
+.waypoint-placement button { flex-shrink: 0; }
+
+.carto-actions{flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}.waypoint-placement .tactical-inspect-label span{white-space:normal}
+
+/* ATLAS MOBILE: gestures belong to the SVG even when they start on a marker. */
+.atlas-stage,.atlas-stage svg,.atlas-stage .tactical-marker{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.atlas-touch-hint{display:none}.atlas-region-choice label{display:flex;align-items:center;gap:6px;min-width:0;flex:1}.atlas-region-choice select{flex:1;max-width:100%;min-height:36px}.atlas-region-choice button{min-height:36px}
+@media (pointer:coarse){.atlas-touch-hint{display:block;font-size:9px;font-weight:normal;overflow:hidden;text-overflow:ellipsis}.atlas-region-choice{z-index:4}.atlas-stage{min-height:0}}

@@ -218,7 +218,7 @@ export function displayText(text:string,locale:Locale,fallback:'mission'|'articl
  if(cleaned&&!technical.test(cleaned)&&!noHint.test(cleaned))return normalizeGameText(cleaned);
  return labels[locale][fallback==='mission'?8:fallback==='article'?9:fallback==='category'?10:1];
 }
-export function taskName(t:TacticalTask,encoding:LegacyEncoding,locale:Locale):string{return displayText(engineRuns(t.titleHex,encoding).map(r=>r.text).join(''),locale,'mission');}
+export function taskName(t:TacticalTask,encoding:LegacyEncoding,locale:Locale):string{const text=engineRuns(t.titleHex,encoding).map(r=>r.text).join('');if(t.id==='task_placeable_waypoint'&&/script_zone\d+/i.test(text))return ({en:'Custom waypoint',es:'Marcador personalizado',pt:'Marcador personalizado',ru:'Личная метка',uk:'Особиста позначка'} as const)[locale];return displayText(text,locale,'mission');}
 export function markerDisplayName(m:TacticalMarker,data:TacticalData,encoding:LegacyEncoding,locale:Locale):string{
  if(m.kind==='patrol')return patrolSpotName(m.spot,locale);
  const task=data.tasks.find(t=>t.id===m.task);

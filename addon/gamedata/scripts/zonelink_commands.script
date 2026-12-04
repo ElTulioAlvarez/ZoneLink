@@ -12,7 +12,10 @@ local function redraw_board()
 end
 local function dispatch(actor,f)
  local action=f[6]
- if action=='task.select' then
+ if action=='waypoint.place' or action=='waypoint.set' or action=='waypoint.edit' or action=='waypoint.delete' then
+  if zonelink_modules.current_ref('tactical')~=f[7] then return 'rejected' end
+  return zonelink_tactical.waypoint_command(actor,action,f[8],f[9],f[10],f[11])
+ elseif action=='task.select' then
   if not valid_id(f[9]) or zonelink_modules.current_ref('tactical')~=f[7] then return 'rejected' end
   return zonelink_tactical.select_task(actor,f[9])
  elseif action=='board.refresh' then
@@ -67,7 +70,7 @@ function payload(actor,state,region,section,seq)
   elseif actor:alive() and item_device.is_pda_charged(true) then
    local ok,value=pcall(dispatch,actor,f);result=ok and value or 'engine_error'
    if not ok then log('NATIVE_ERROR '..tostring(value):sub(1,160)) end
-   pcall(function() zonelink_modules.invalidate(f[6]=='task.select' and 'tactical' or f[6]:match('^board%.') and 'taskboard' or 'radio') end)
+   pcall(function() zonelink_modules.invalidate((f[6]=='task.select' or f[6]:match('^waypoint%.')) and 'tactical' or f[6]:match('^board%.') and 'taskboard' or 'radio') end)
   end
   ack='{"id":"'..f[2]..'","result":"'..result..'"}';log(f[6]..' '..result..' '..f[2])
  end

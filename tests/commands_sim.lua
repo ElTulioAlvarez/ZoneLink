@@ -29,4 +29,13 @@ put(tok(v),12,'radio.start');reset();v=payload(13);assert(calls==2)
 local selections=0;zonelink_tactical={select_task=function(a,k)assert(a==actor and k=='test');selections=selections+1;return 'dispatched'end}
 put(tok(v),13,'task.select','b-old-1',nil,'test');v=payload(14);assert(v:find('rejected') and selections==0)
 put(tok(v),14,'task.select','a-rev-1',nil,'test');v=payload(15);assert(v:find('dispatched') and selections==1);payload(16);assert(selections==1)
+local wpCalls,invalidated=0,nil
+zonelink_tactical.waypoint_command=function(a,action,x,y,i,extra)assert(a==actor and action=='waypoint.edit' and x=='54657374' and y=='-' and i=='30' and extra=='-');wpCalls=wpCalls+1;return 'dispatched'end
+zonelink_modules.invalidate=function(k)invalidated=k end
+put(tok(v),16,'waypoint.edit','a-rev-1','54657374','-',30);v=payload(17);assert(v:find('dispatched') and wpCalls==1 and invalidated=='tactical');payload(18);assert(wpCalls==1)
+local places=0
+zonelink_tactical.waypoint_command=function(a,action,region,x,z,extra)assert(a==actor and action=='waypoint.place' and region=='l02_garbage' and x=='12500' and z=='-3250' and extra=='-');places=places+1;return 'dispatched'end
+local latest=payload(19)
+put(tok(latest),19,'waypoint.place','b-old-1','l02_garbage','12500','-3250');v=payload(20);assert(v:find('rejected') and places==0)
+put(tok(v),20,'waypoint.place','a-rev-1','l02_garbage','12500','-3250');v=payload(21);assert(v:find('dispatched') and places==1 and invalidated=='tactical');payload(22);assert(places==1)
 os.remove(path);print('COMMAND simulation passed')

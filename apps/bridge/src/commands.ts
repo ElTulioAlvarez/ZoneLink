@@ -15,7 +15,7 @@ export class CommandLink {
   const s=this.reader.status(),t=s.telemetry,session=this.reader.session;
   if(s.link!=='online'||s.ageMs===null||s.ageMs>600||t?.state!=='active'||!t.command||t.command.token!==input.token)return {status:409,result:'stale'};
   if(input.action==='board.accept'&&t.modules?.taskboard!==input.revision)return {status:409,result:'stale'};
-  if(input.action==='task.select'&&t.modules?.tactical!==input.revision)return {status:409,result:'stale'};
+  if((input.action==='task.select'||input.action.startsWith('waypoint.'))&&t.modules?.tactical!==input.revision)return {status:409,result:'stale'};
   const id=randomBytes(16).toString('hex'),temp=join(this.dir,`zonelink-command-${id}.tmp`),target=join(this.dir,'zonelink-command.frame');
   this.pending=true;this.last=now;if(input.action==='board.refresh')this.lastRefresh=now;
   try{

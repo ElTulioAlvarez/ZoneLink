@@ -44,3 +44,47 @@ local function member_in()return capture():find('"id":65,"spot":"squadmate_stalk
 assert(not member_in());zzz_sim_squad_scripted_milpda.show_squadmate_mapspots=true;assert(member_in());allowed.stalker=false;assert(not member_in());allowed.stalker=true;entries[65]={};assert(not member_in());assert(xml_calls==0)
 print('PASS DEVICE02: native tracked dead bodies, unauthorized/hidden/live/remote exclusions, native members, MCM downgrade')
 debug.setmetatable(entry,oldmeta);entry:close();print('PASS tactical: userdata, completed, ID 0, hidden spots, disappearing stash, select, PDA restriction, reset, zero native XML calls')
+-- WAYPOINT02: native provider gates all mutations; no arbitrary object creation.
+local current,sets,moves,deletes=nil,0,0,0
+local wp='task_placeable_waypoint'
+local original_object=alife_object
+function alife_object(i)local o=original_object(i);o.id=i;return o end
+tasks_placeable_waypoints={paw_enabled=true,valid_pda=function(f)return f=='show_w'end,get_current_waypoint=function()return current end,valid_waypoint_target=function(o)return o.id~=41 end,
+ func_wp_set=function(args)sets=sets+1;current=args.se_obj.id;native[wp]={};states[wp]=1;objects[wp]={current_target=current,current_title='PAW',current_descr='go'}end,
+ func_wp_mov=function(args)moves=moves+1;current=args.se_obj.id;objects[wp].current_target=current end,
+ func_wp_del=function()deletes=deletes+1;current=nil;native[wp]=nil;states[wp]=nil;objects[wp]=nil;selected='active'end}
+assert(capture():find('"waypoint":{"target":null,"freePlacement":false}',1,true));assert(waypoint_command(actor,'waypoint.set','fast_travel','-','30','-')=='dispatched');assert(current==30 and sets==1 and selected==wp)
+assert(waypoint_command(actor,'waypoint.set','fast_travel','-','30','-')=='dispatched' and sets==1)
+assert(waypoint_command(actor,'waypoint.set','fast_travel','-','99','-')=='rejected')
+assert(waypoint_command(actor,'waypoint.set','warfare_stalker_spot','-','50','-')=='rejected')
+assert(waypoint_command(actor,'waypoint.set','ui_pda2_trader_location','-','40','-')=='dispatched' and current==40 and moves==1)
+assert(waypoint_command(actor,'waypoint.edit','54657374','2d','30','-')=='rejected')
+assert(waypoint_command(actor,'waypoint.edit','54657374','2d','40','-')=='dispatched');assert(tasks_placeable_waypoints.custom_name=='Test' and tasks_placeable_waypoints.custom_desc=='-')
+assert(waypoint_command(actor,'waypoint.edit','00','-','40','-')=='rejected');assert(waypoint_command(actor,'waypoint.edit','25635b7265645d','-','40','-')=='rejected')
+assert(waypoint_command(actor,'waypoint.delete','-','-','30','-')=='rejected');charged=false;assert(waypoint_command(actor,'waypoint.delete','-','-','40','-')=='rejected');charged=true
+tasks_placeable_waypoints.paw_enabled=false;assert(not capture():find('"waypoint"',1,true));assert(waypoint_command(actor,'waypoint.delete','-','-','40','-')=='rejected');tasks_placeable_waypoints.paw_enabled=true
+assert(waypoint_command(actor,'waypoint.delete','-','-','40','-')=='dispatched' and current==nil and deletes==1);assert(xml_calls==0)
+print('PASS WAYPOINT02: provider availability, registered targets, create/move/select/edit/delete, stale target and PDA rejection')
+
+-- WAYPOINT03: coordinate creation uses only the spatial resolver + native PAW.
+local p=tasks_placeable_waypoints
+local created,zones,expired,spatial_calls=0,{}, {},0
+p.waypoint_is_scriptzone=true
+p.get_script_zone=function()return zones end
+p.pin_exists=function(i)return i==101 end
+p.set_pingspot_persistence=function(i,on)assert(on==false);expired[i]=true end
+function vector()return {set=function(_,x,y,z)return {x=x,y=y,z=z}end}end
+p.register_script_zone=function(pos,lv,gv)assert(pos.x==12.5 and pos.z==-3.25 and pos.y==4 and lv==123 and gv==456);created=created+1;local o={id=100+created};zones[o.id]=o;return o end
+local original_move=p.func_wp_mov;p.func_wp_mov=function(args)assert(p.waypoint_is_scriptzone==false);original_move(args)end
+zonelink_spatial={resolve=function(region,x,z,a)spatial_calls=spatial_calls+1;assert(x==12.5 and z==-3.25 and a==actor);if region=='missing' then return nil,'no_graph_vertex' end;return {y=4,lvid=123,gvid=456,mode='graph_fallback',graph_distance=region=='far' and 129 or 10} end}
+assert(capture():find('"freePlacement":true',1,true))
+local function place(region,x,z)return waypoint_command(actor,'waypoint.place',region,x or '12500',z or '-3250','-')end
+assert(place('missing')=='rejected' and created==0);assert(place('far')=='rejected' and created==0)
+assert(place('garbage','1e4')=='rejected' and created==0);assert(place('garbage','10000001')=='rejected' and created==0)
+charged=false;assert(place('garbage')=='rejected' and created==0);charged=true
+assert(place('garbage')=='dispatched' and created==1 and current==101)
+assert(place('other')=='dispatched' and created==2 and current==102 and not expired[101])
+p.waypoint_is_scriptzone=true;assert(place('garbage')=='dispatched' and created==3 and current==103 and expired[102])
+assert(waypoint_command(actor,'waypoint.delete','-','-','103','-')=='dispatched' and current==nil)
+assert(spatial_calls==5 and xml_calls==0)
+print('PASS WAYPOINT03: local/remote placement, graph rejection, coordinate validation, PDA gate, old temporary cleanup, pin preservation')
