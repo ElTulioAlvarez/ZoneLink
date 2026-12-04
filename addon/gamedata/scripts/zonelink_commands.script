@@ -1,8 +1,8 @@
 -- COMMAND01. Local mailbox only. No eval, no arbitrary functions or paths.
 local epoch=tostring({}):gsub('[^%w]','')..tostring(os.time())
-local generation,token,context,ack=0,nil,nil,nil
+local generation,token,context,ack,scope=0,nil,nil,nil,nil
 local function rotate() generation=generation+1; token=epoch..'-'..generation end
-function reset() context=nil; token=nil; ack=nil end
+function reset() context=nil; token=nil; ack=nil; scope=nil; pcall(function()zonelink_travel.reset()end) end
 local function log(msg) pcall(function()printf('[ZoneLink-Command] %s',msg)end) end
 local radio_actions={['radio.start']='action_radio_start',['radio.stop']='action_radio_stop',['radio.channel']='action_radio_ch',['radio.volume_up']='action_radio_v_up',['radio.volume_down']='action_radio_v_down',['player.start']='action_plyr_start',['player.stop']='action_plyr_stop',['player.next']='action_plyr_next',['player.previous']='action_plyr_previous',['player.playlist']='action_plyr_playlist',['player.loop']='action_plyr_loop',['player.shuffle']='action_plyr_shuffle',['player.volume_up']='action_plyr_v_up',['player.volume_down']='action_plyr_v_down'}
 local function valid_id(s) return #s<=128 and s~='.' and s~='..' and s:match('^[%w_.%-]+$') end
@@ -12,7 +12,14 @@ local function redraw_board()
 end
 local function dispatch(actor,f)
  local action=f[6]
- if action=='waypoint.place' or action=='waypoint.set' or action=='waypoint.edit' or action=='waypoint.delete' then
+ if action=='travel.quote' or action=='travel.execute' then
+  -- The bridge already checks the client's current tactical revision.
+  -- A new snapshot can be published between that check and the next Lua tick.
+  -- Travel independently validates the live native marker, region, actor/PDA,
+  -- and the exact short-lived quote context before invoking the provider.
+  if zonelink_modules.current_ref('tactical')~=f[7] then log('TRAVEL_REVISION_ADVANCED '..f[2]) end
+  return zonelink_travel.command(actor,action,f[10],f[8],f[2],f[9])
+ elseif action=='waypoint.place' or action=='waypoint.set' or action=='waypoint.edit' or action=='waypoint.delete' then
   if zonelink_modules.current_ref('tactical')~=f[7] then return 'rejected' end
   return zonelink_tactical.waypoint_command(actor,action,f[8],f[9],f[10],f[11])
  elseif action=='task.select' then
@@ -60,19 +67,19 @@ function payload(actor,state,region,section,seq)
  if state~='active' then reset();return 'null' end
  local pda=actor:item_in_slot(8); if not pda then reset();return 'null' end
  local ctx=tostring(actor:id())..'|'..region..'|'..section..'|'..tostring(pda:id())
- if context~=ctx or not token then context=ctx;ack=nil;rotate() end
+ if context~=ctx or not token then context=ctx;ack=nil;rotate();scope=epoch..'-ctx-'..generation;pcall(function()zonelink_travel.reset()end) end
  local f=read_command()
  if f then
   -- Consume before invoking native code, even if it raises an error.
   rotate()
-  local result='rejected'; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
+  local result='rejected'; local quote_json; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
   if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>15 or now>expiry or expiry>now+4 then result='expired'
   elseif actor:alive() and item_device.is_pda_charged(true) then
-   local ok,value=pcall(dispatch,actor,f);result=ok and value or 'engine_error'
+   local ok,value,extra=pcall(dispatch,actor,f);result=ok and value or 'engine_error';if ok and value=='quoted' then quote_json=extra end
    if not ok then log('NATIVE_ERROR '..tostring(value):sub(1,160)) end
-   pcall(function() zonelink_modules.invalidate((f[6]=='task.select' or f[6]:match('^waypoint%.')) and 'tactical' or f[6]:match('^board%.') and 'taskboard' or 'radio') end)
+   if f[6]~='travel.quote' then pcall(function() zonelink_modules.invalidate((f[6]=='task.select' or f[6]:match('^waypoint%.') or f[6]:match('^travel%.')) and 'tactical' or f[6]:match('^board%.') and 'taskboard' or 'radio') end) end
   end
-  ack='{"id":"'..f[2]..'","result":"'..result..'"}';log(f[6]..' '..result..' '..f[2])
+  ack='{"id":"'..f[2]..'","result":"'..result..'"'..(quote_json and ',"quote":'..quote_json or '')..'}';log(f[6]..' '..result..' '..f[2])
  end
- return '{"token":"'..token..'","ack":'..(ack or 'null')..'}'
+ return '{"token":"'..token..'","scope":"'..scope..'","ack":'..(ack or 'null')..'}'
 end

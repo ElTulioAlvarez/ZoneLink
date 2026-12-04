@@ -17,14 +17,15 @@ local function tok(v)return assert(v:match('"token":"([^"]+)"'))end
 local function put(token,seq,action,revision,category,task,npc,channel,expiry)
  local id=string.rep('a',32);local f=assert(io.open(path,'wb'));f:write(table.concat({'ZLC1',id,token,seq,expiry or clock+2,action,revision or '-',category or '-',task or '-',npc or '-',channel or '-'},'|')..'\nEND:'..id..'\n');f:close()
 end
-local a=tok(payload(1));put(a,1,'radio.start');local v=payload(2);assert(v:find('dispatched') and calls==1);local b=tok(v);assert(a~=b);payload(3);assert(calls==1)
+local function scope(v)return assert(v:match('"scope":"([^"]+)"'))end
+local initial=payload(1);local oldscope=scope(initial);local a=tok(initial);put(a,1,'radio.start');local v=payload(2);assert(v:find('dispatched') and calls==1);local b=tok(v);assert(a~=b and scope(v)==oldscope);payload(3);assert(calls==1)
 put(b,3,'radio.channel',nil,nil,nil,nil,0);v=payload(4);assert(v:find('rejected') and calls==1)
 put(tok(v),4,'radio.channel',nil,nil,nil,nil,2);v=payload(5);assert(v:find('dispatched') and calls==2)
 put(tok(v),5,'board.refresh');v=payload(6);assert(v:find('refreshed') and refresh==1)
 put(tok(v),6,'board.accept','b-old-1','cat','test',5);v=payload(7);assert(v:find('rejected') and accepted==0)
 put(tok(v),7,'board.accept','a-rev-1','cat','test',5);v=payload(8);assert(v:find('accepted') and accepted==1 and board.cat==nil);payload(9);assert(accepted==1)
 put(tok(v),9,'radio.start',nil,nil,nil,nil,nil,clock-1);v=payload(10);assert(v:find('expired') and calls==2)
-put(tok(v),10,'radio.start');assert(payload(11,'no_pda')=='null');v=payload(12);assert(calls==2)
+put(tok(v),10,'radio.start');assert(payload(11,'no_pda')=='null');v=payload(12);assert(calls==2 and scope(v)~=oldscope)
 put(tok(v),12,'radio.start');reset();v=payload(13);assert(calls==2)
 local selections=0;zonelink_tactical={select_task=function(a,k)assert(a==actor and k=='test');selections=selections+1;return 'dispatched'end}
 put(tok(v),13,'task.select','b-old-1',nil,'test');v=payload(14);assert(v:find('rejected') and selections==0)
@@ -33,9 +34,13 @@ local wpCalls,invalidated=0,nil
 zonelink_tactical.waypoint_command=function(a,action,x,y,i,extra)assert(a==actor and action=='waypoint.edit' and x=='54657374' and y=='-' and i=='30' and extra=='-');wpCalls=wpCalls+1;return 'dispatched'end
 zonelink_modules.invalidate=function(k)invalidated=k end
 put(tok(v),16,'waypoint.edit','a-rev-1','54657374','-',30);v=payload(17);assert(v:find('dispatched') and wpCalls==1 and invalidated=='tactical');payload(18);assert(wpCalls==1)
-local places=0
-zonelink_tactical.waypoint_command=function(a,action,region,x,z,extra)assert(a==actor and action=='waypoint.place' and region=='l02_garbage' and x=='12500' and z=='-3250' and extra=='-');places=places+1;return 'dispatched'end
-local latest=payload(19)
-put(tok(latest),19,'waypoint.place','b-old-1','l02_garbage','12500','-3250');v=payload(20);assert(v:find('rejected') and places==0)
-put(tok(v),20,'waypoint.place','a-rev-1','l02_garbage','12500','-3250');v=payload(21);assert(v:find('dispatched') and places==1 and invalidated=='tactical');payload(22);assert(places==1)
+local travelCalls=0
+zonelink_travel={reset=function()end,command=function(a,action,i,region,request,qid)
+ assert(a==actor and i=='30' and region=='l02_garbage');travelCalls=travelCalls+1
+ if action=='travel.quote' then return 'quoted','{"labelHex":"54657374","provider":"native"}' end
+ assert(action=='travel.execute' and qid==string.rep('a',32));return 'dispatched'
+end}
+put(tok(v),18,'travel.quote','b-old-1','l02_garbage',nil,30);v=payload(19);assert(v:find('quoted') and travelCalls==1)
+put(tok(v),19,'travel.quote','a-rev-1','l02_garbage',nil,30);v=payload(20);assert(v:find('"result":"quoted"',1,true) and v:find('"provider":"native"',1,true) and travelCalls==2 and invalidated=='tactical')
+put(tok(v),20,'travel.execute','a-rev-1','l02_garbage',string.rep('a',32),30);v=payload(21);assert(v:find('dispatched') and travelCalls==3 and not v:find('"quote":',1,true));payload(22);assert(travelCalls==3)
 os.remove(path);print('COMMAND simulation passed')
