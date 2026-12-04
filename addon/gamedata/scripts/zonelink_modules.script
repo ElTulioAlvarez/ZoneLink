@@ -1,5 +1,5 @@
 -- MK.V MODULES02: read-only snapshots, no native actions invoked.
-local specs={guide={interval=10000,max=4194304},taskboard={interval=2000,max=524288},radio={interval=1000,max=16384}}
+local specs={guide={interval=10000,max=4194304},taskboard={interval=2000,max=524288},radio={interval=1000,max=16384},tactical={interval=1000,max=4194304}}
 local cache,context,counter={},nil,0
 local epoch=tostring({}):gsub('[^%w]','')..tostring(os and os.time and os.time() or 0)
 local function get(f) local ok,v=pcall(f); if ok then return v end end
@@ -73,7 +73,7 @@ local function radio()
  local m=ui_pda_radio_tab; local p=m.get_plyr_param(); if type(p)~='table' then p={} end
  return '{"radio":'..bool(upvalue(m.action_radio_start,'radio_state'))..',"channel":'..num(upvalue(m.action_radio_ch,'radio_selected'))..',"radioVolume":'..num(upvalue(m.action_radio_v_up,'radio_vol'))..',"playerVolume":'..num(upvalue(m.action_plyr_v_up,'plyr_vol'))..',"player":'..bool(p.state)..',"playing":'..bool(get(function()return p.now:playing()end))..',"loop":'..num(p.loop)..',"shuffle":'..bool(p.shuffle)..',"playlistHex":'..hx(p.playlist,1024)..',"trackHex":'..hx(p.display,2048)..',"lengthMs":'..num(get(function()return p.now:length()end))..',"playlists":'..num(get(m.get_num_of_plyr))..',"busy":'..bool(get(m.is_snd_playing))..'}'
 end
-local readers={guide=guide,taskboard=taskboard,radio=radio}
+local readers={guide=guide,taskboard=taskboard,radio=radio,tactical=function()return zonelink_tactical.capture()end}
 local function update(kind,now)
  local c=cache[kind] or {}; cache[kind]=c; local spec=specs[kind]
  if c.last and now>=c.last and now-c.last<spec.interval then return c.ref end
@@ -94,13 +94,15 @@ local function update(kind,now)
  if not c.ref then pcall(function()printf('[ZoneLink-Modules] %s_SNAPSHOT_OK',kind)end)end
  c.slot,c.ref,c.body,c.failed=slot,ref,body,false; return ref
 end
-function reset() cache={};context=nil end
+function reset() cache={};context=nil;pcall(function()zonelink_tactical.reset()end) end
 function payload(actor,state,region,device)
  if state~='active' then reset();return 'null' end
- local now=time_global(); local ctx=tostring(get(function()return actor:id()end) or actor)..'|'..region..'|'..device
+ local now=time_global(); local ctx=tostring(get(function()return actor:id()end) or actor)..'|'..region..'|'..device..'|'..tostring(get(function()return actor:item_in_slot(8):id()end) or '-')
  if ctx~=context then reset();context=ctx end
+ local tactical_ok=pcall(function()zonelink_tactical.tick(now)end)
+ if not tactical_ok then pcall(function()zonelink_tactical.reset()end);cache.tactical=nil end
  local refs={}
- for _,kind in ipairs({'guide','taskboard','radio'}) do
+ for _,kind in ipairs({'guide','taskboard','radio','tactical'}) do
   local ref=update(kind,now); refs[#refs+1]='"'..kind..'":'..(ref and '"'..ref..'"' or 'null')
  end
  return '{'..table.concat(refs,',')..'}'

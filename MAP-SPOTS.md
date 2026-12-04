@@ -1,0 +1,13 @@
+# MAPSPOTS01 — native map marker expansion
+
+Base: LABELS01 / MOBILE01 / TACTICAL01. Apply over the existing workspace. No new dependencies. Deploy only addon/gamedata/scripts/zonelink_tactical.script to the active ZoneLink - Data Link Diagnostics addon, with GAMMA stopped. Re-run tools/prepare_portraits.py --profile "ZoneLink DEV" using the existing Python virtual environment, then typecheck, test, build and start the bridge with the existing environment settings.
+
+## Scope
+- The protocol permits the explicit new object spot allowlist: trader, technician, barman, guide, VIP, medic, personal stash/rest location, special/primary object, campfires and eight level-changer orientations.
+- Candidates are obtained from existing area registries, db.storage, db.OnlineStalkers, campfire registry and the server iterator for level-changer classes. Discovery is not a visibility test: only a native registered spot is exported. Coordinates are resolved only after that test. If the iterator is unavailable, local registries still work; remote transitions may be absent. A newly discovered candidate can take a full scan cycle to appear. A previously found object whose registered spot changes (e.g. lit to unlit) is re-read on each tactical capture.
+- No patrols, corpse markers, hidden stashes, custom markers, or travel actions are enabled by this patch. Native registration is not proof of final rendering visibility (zoom/filter/PDA capability). Dynamic Milspec parity needs field evidence. Existing filters remain and an important-object filter is added. Markers overlapping in screen space can be inspected through a nearby-marker selector without shifting coordinates.
+- Icon lookup prefers the native XML texture ID from utils_catspaw_mapspots when available, otherwise the known XML-derived mapping. Assets are generated from local game files; no game textures bundled. Not all XML overrides, runtime tint, borders, animation, zoom rules or DDS variants are mirrored. A fallback glyph is used for missing images. One shared image registry per web client preserves caching and viewport culling.
+- Rank/trader normalization outside the map is not claimed fixed; capture the raw contact rank/faction values if it persists. Cross-region navigation and direct bearing are unchanged.
+
+## Verification
+59 Node tests passed after TypeScript transpilation; strict type check of independent protocol/i18n/map-icon modules passed. Tactical, commands and modules Lua simulations passed (texlua). Two Python extractor tests passed using synthetic DDS. Full React/Vite build, MO2, active game assets, native transition registration, performance and device parity require field verification.

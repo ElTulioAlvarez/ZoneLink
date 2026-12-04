@@ -26,4 +26,7 @@ put(tok(v),7,'board.accept','a-rev-1','cat','test',5);v=payload(8);assert(v:find
 put(tok(v),9,'radio.start',nil,nil,nil,nil,nil,clock-1);v=payload(10);assert(v:find('expired') and calls==2)
 put(tok(v),10,'radio.start');assert(payload(11,'no_pda')=='null');v=payload(12);assert(calls==2)
 put(tok(v),12,'radio.start');reset();v=payload(13);assert(calls==2)
+local selections=0;zonelink_tactical={select_task=function(a,k)assert(a==actor and k=='test');selections=selections+1;return 'dispatched'end}
+put(tok(v),13,'task.select','b-old-1',nil,'test');v=payload(14);assert(v:find('rejected') and selections==0)
+put(tok(v),14,'task.select','a-rev-1',nil,'test');v=payload(15);assert(v:find('dispatched') and selections==1);payload(16);assert(selections==1)
 os.remove(path);print('COMMAND simulation passed')
