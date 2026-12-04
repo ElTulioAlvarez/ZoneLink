@@ -46,6 +46,106 @@ local function capture_marker(i,allowed,kind,taskid,out)
  for s,hint in pairs(native) do local encoded,r=encode_marker(i,s,hint,kind,taskid);if encoded then out[#out+1]=encoded;region=r end end
  return region
 end
+-- DEVICE01: only registered squad markers from the native simulation registry.
+local patrol_spots={
+ stalker='warfare_stalker_spot',
+ dolg='warfare_duty_spot',
+ freedom='warfare_freedom_spot',
+ killer='warfare_killer_spot',
+ csky='warfare_csky_spot',
+ monolith='warfare_monolith_spot',
+ army='warfare_army_spot',
+ ecolog='warfare_ecolog_spot',
+ bandit='warfare_bandit_spot',
+ greh='warfare_greh_spot',
+ isg='warfare_isg_spot',
+ renegade='warfare_renegade_spot',
+ zombied='warfare_zombied_spot',
+ army_npc='warfare_army_spot',
+ greh_npc='warfare_greh_spot',}
+local patrol_allow={}
+for _,s in pairs(patrol_spots) do patrol_allow[s]=true end
+local member_spots={}
+for _,comm in ipairs({"stalker","dolg","freedom","killer","csky","monolith","army","ecolog","bandit","greh","isg","renegade","zombied"}) do member_spots[comm]='squadmate_'..comm..'_spot' end
+local body_spots={deadbody_location_whtx=true,deadbody_location_skul=true,deadbody_location_sdot=true,deadbody_location_mdot=true,deadbody_location_ldot=true}
+local function capture_patrols(out)
+ local registry=safe(function()return SIMBOARD.squads end)
+ if type(registry)~='table' then return end
+ local eligible,any={},false
+ for comm in pairs(patrol_spots) do
+  eligible[comm]=safe(function()return item_milpda.actor_pda_can_see_mapspot(comm)end)==true
+  if eligible[comm] then any=true end
+ end
+ if not any then return end
+ local current=level.name();local candidates=0
+ local show_members=safe(function()return zzz_sim_squad_scripted_milpda.show_squadmate_mapspots end)==true
+ local seen={}
+ for i in pairs(registry) do
+  candidates=candidates+1;if candidates>4096 or #out>=4096 then break end
+  if id(i) then
+   -- Cheap native spot predicate avoids constructing a spot table for every squad.
+   local squad=safe(function()return alife_object(i)end)
+   local comm=squad and safe(function()return squad.player_id end)
+   local spot=type(comm)=='string' and patrol_spots[comm]
+   if spot and eligible[comm] and registered(i,spot) then
+    local region=safe(function()return alife():level_name(game_graph():vertex(squad.m_game_vertex_id):level_id())end)
+    if region==current then
+     local native=spots(i,{[spot]=true})
+     if native[spot]~=nil then
+      local encoded=encode_marker(i,spot,native[spot],'patrol',nil)
+      if encoded then out[#out+1]=encoded end
+      if show_members then
+       local vcomm=safe(function()return item_milpda.validated_faction(comm,true)end)
+       local sm=member_spots[vcomm]
+       if sm then
+        local commander=safe(function()return squad:commander_id()end)
+        pcall(function()
+         local n=0
+         for k in squad:squad_members() do
+          n=n+1;if n>128 or #out>=4096 then break end
+          local mid=k and k.id
+          if id(mid) and mid~=commander and not seen[mid] and registered(mid,sm) then
+           local member=alife_object(mid)
+           if member and member.online and member:alive()==true then
+            local r=alife():level_name(game_graph():vertex(member.m_game_vertex_id):level_id())
+            if r==current then
+             local hints=spots(mid,{[sm]=true})
+             if hints[sm]~=nil then local m=encode_marker(mid,sm,hints[sm],'patrol',nil);if m then out[#out+1]=m;seen[mid]=true end end
+            end
+           end
+          end
+         end
+        end)
+       end
+      end
+     end
+    end
+   end
+  end
+ end
+end
+local function capture_bodies(out)
+ if safe(function()return item_milpda.actor_can_see_killspots()end)~=true then return end
+ local registry=safe(function()return ish_kill_tracker.tracked_bodies end)
+ if type(registry)~='table' then return end
+ local current=level.name();local n=0
+ for i,body in pairs(registry) do
+  n=n+1;if n>4096 or #out>=4096 then break end
+  if id(i) and type(body)=='table' and type(body.icon)=='string' and body_spots[body.icon] and registered(i,body.icon) then
+   local corpse=safe(function()return alife_object(i)end)
+   if corpse and safe(function()return corpse:alive()end)==false then
+    local region=safe(function()return alife():level_name(game_graph():vertex(corpse.m_game_vertex_id):level_id())end)
+    if region==current then
+     local native=spots(i,{[body.icon]=true})
+     if native[body.icon]~=nil then
+      local encoded=encode_marker(i,body.icon,native[body.icon],'corpse',nil)
+      if encoded then out[#out+1]=encoded end
+     end
+    end
+   end
+  end
+ end
+end
 function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil end
 local function discover_transitions()
  local ids={};local ok=pcall(function()
@@ -104,6 +204,107 @@ function select_task(actor,key)
  actor:set_active_task(native)
  return actor:is_active_task(native) and 'dispatched' or 'unconfirmed'
 end
+-- WAYPOINT03: PAW owns the waypoint and temporary script zones. No native XML calls.
+local function paw_provider()
+ local p=safe(function()return tasks_placeable_waypoints end)
+ if not p or p.paw_enabled~=true or type(p.valid_pda)~='function' or safe(function()return p.valid_pda('show_w')end)~=true then return nil end
+ for _,k in ipairs({'get_current_waypoint','valid_waypoint_target','func_wp_set','func_wp_mov','func_wp_del'}) do if type(p[k])~='function' then return nil end end
+ return p
+end
+local function unhex(s,cap,required)
+ if s=='-' and not required then return '' end
+ if type(s)~='string' or #s==0 or #s>cap*2 or #s%2~=0 or not s:match('^[0-9a-f]+$') then return nil end
+ local text=s:gsub('..',function(b)return string.char(tonumber(b,16))end)
+ if text:find('[%z\1-\31\127]') or text:lower():find('%%c%[') or required and not text:find('%S') then return nil end
+ return text
+end
+local function placement_provider(p)
+ return type(p.register_script_zone)=='function' and type(p.get_script_zone)=='function'
+  and type(p.pin_exists)=='function' and type(p.set_pingspot_persistence)=='function'
+  and type(p.waypoint_is_scriptzone)=='boolean'
+  and type(safe(function()return zonelink_spatial.resolve end))=='function'
+end
+-- PAW's set_current_waypoint uses the NEW id when its old scriptzone flag is true.
+-- Suppress that branch for remote moves; release only the old temporary point via PAW,
+-- and only after native target/task confirmation. Never release a pin.
+local function set_target(actor,p,o,current)
+ local i=o.id
+ if current~=i then
+  local oldflag=p.waypoint_is_scriptzone
+  if type(oldflag)=='boolean' then p.waypoint_is_scriptzone=false end
+  local ok,err=pcall(function()
+   if current~=nil then p.func_wp_mov({se_obj=o}) else p.func_wp_set({se_obj=o}) end
+  end)
+  if not ok then
+   if type(oldflag)=='boolean' then p.waypoint_is_scriptzone=oldflag end
+   error(err)
+  end
+  if p.get_current_waypoint()~=i then
+   if type(oldflag)=='boolean' then p.waypoint_is_scriptzone=oldflag end
+   return 'unconfirmed'
+  end
+ end
+ local native=actor:get_task('task_placeable_waypoint',true)
+ if not native or actor:get_task_state('task_placeable_waypoint')~=task.in_progress then return 'unconfirmed' end
+ if current~=nil and current~=i and type(p.get_script_zone)=='function' and type(p.pin_exists)=='function' and type(p.set_pingspot_persistence)=='function' and type(p.get_script_zone())=='table' and p.get_script_zone()[current] and not p.pin_exists(current) then
+  p.set_pingspot_persistence(current,false)
+ end
+ actor:set_active_task(native)
+ return actor:is_active_task(native) and 'dispatched' or 'unconfirmed'
+end
+local function millimetres(s)
+ if type(s)~='string' or #s>9 or not s:match('^%-?%d+$') then return nil end
+ local n=tonumber(s);if not finite(n) or math.abs(n)>10000000 then return nil end
+ return n/1000
+end
+local function waypoint_state()
+ local p=paw_provider();if not p then return '' end
+ local target=safe(function()return p.get_current_waypoint()end)
+ return ',"waypoint":{"target":'..(id(target) and tostring(target) or 'null')..',"freePlacement":'..tostring(placement_provider(p))..'}'
+end
+function waypoint_command(actor,action,a,b,rawid,extra)
+ if not actor or not actor:alive() or not actor:item_in_slot(8) or not item_device.is_pda_charged(true) or extra~='-' then return 'rejected' end
+ local p=paw_provider();if not p then return 'rejected' end
+ if action=='waypoint.place' then
+  if not placement_provider(p) or not ident(a) then return 'rejected' end
+  local x,z=millimetres(b),millimetres(rawid);if x==nil or z==nil then return 'rejected' end
+  local current=p.get_current_waypoint()
+  -- Keep native provider's original waypoint untouched if spatial validation fails.
+  local result,reason=zonelink_spatial.resolve(a,x,z,actor)
+  if not result or result.graph_distance>128 then
+   pcall(function()printf('[ZoneLink-Waypoint] REJECT %s',tostring(reason or 'graph_distance'))end)
+   return 'rejected'
+  end
+  local o=p.register_script_zone(_G.vector():set(x,result.y,z),result.lvid,result.gvid)
+  if not o or not id(o.id) then return 'unconfirmed' end
+  -- PAW's normal right-click path registers the zone before choosing the action.
+  -- On uncertainty leave native cleanup in charge; do not release a possibly active target.
+  if not p.valid_waypoint_target(o) then return 'rejected' end
+  local outcome=set_target(actor,p,o,current)
+  pcall(function()printf('[ZoneLink-Waypoint] %s',string.format('PLACE level=%s x=%.3f y=%.3f z=%.3f lv=%d gv=%d mode=%s result=%s',a,x,result.y,z,result.lvid,result.gvid,result.mode,outcome))end)
+  return outcome
+ end
+ if type(rawid)~='string'  or not rawid:match('^%d+$') then return 'rejected' end
+ local i=tonumber(rawid);if not id(i) then return 'rejected' end
+ local current=p.get_current_waypoint()
+ if action=='waypoint.set' then
+  if b~='-' or not (areas[a] or stashes[a] or important[a]) or not registered(i,a) then return 'rejected' end
+  local o=alife_object(i);if not o or not p.valid_waypoint_target(o) then return 'rejected' end
+  local region=location(i);if region~=level.name() then return 'rejected' end
+  return set_target(actor,p,o,current)
+ elseif action=='waypoint.edit' then
+  if current~=i then return 'rejected' end
+  local name,desc=unhex(a,64,true),unhex(b,240,false);if not name or not desc then return 'rejected' end
+  -- Same fields written by native UIWPSettings:OnAccept. Native task functors refresh the title/description.
+  p.custom_name=name;p.custom_desc=desc
+  return p.custom_name==name and p.custom_desc==desc and 'dispatched' or 'unconfirmed'
+ elseif action=='waypoint.delete' then
+  if current~=i or a~='-' or b~='-' then return 'rejected' end
+  p.func_wp_del()
+  return p.get_current_waypoint()==nil and 'dispatched' or 'unconfirmed'
+ end
+ return 'rejected'
+end
 function capture()
  local actor=db.actor;assert(actor and actor:alive() and actor:item_in_slot(8) and item_device.is_pda_charged(true),'PDA unavailable')
  local tm=task_manager.get_task_manager();local registry=tm.task_info;assert(type(registry)=='table','task registry unavailable')
@@ -126,6 +327,8 @@ function capture()
  for _,m in ipairs(completed or {}) do
   capture_marker(m.id,m.kind=='stash' and stashes or m.kind=='object' and important or areas,m.kind,nil,markers)
  end
+ capture_patrols(markers)
+ capture_bodies(markers)
  assert(#markers<=4096,'marker limit');table.sort(tasks);table.sort(markers)
- return '{"tasks":'..arr(tasks)..',"markers":'..arr(markers)..',"areasReady":'..tostring(completed~=nil)..'}'
+ return '{"tasks":'..arr(tasks)..',"markers":'..arr(markers)..',"areasReady":'..tostring(completed~=nil)..waypoint_state()..'}'
 end

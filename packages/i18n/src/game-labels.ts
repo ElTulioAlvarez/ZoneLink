@@ -1,4 +1,4 @@
-import {objectSpotName} from './map-spots';
+import {objectSpotName,patrolSpotName,corpseLabel} from './map-spots';
 // Presentation only: never use display labels as protocol identifiers.
 import type {Locale} from './index';
 import type {EngineRun,TacticalMarker,TacticalData,TacticalTask} from '../../protocol/src/modules';
@@ -218,14 +218,16 @@ export function displayText(text:string,locale:Locale,fallback:'mission'|'articl
  if(cleaned&&!technical.test(cleaned)&&!noHint.test(cleaned))return normalizeGameText(cleaned);
  return labels[locale][fallback==='mission'?8:fallback==='article'?9:fallback==='category'?10:1];
 }
-export function taskName(t:TacticalTask,encoding:LegacyEncoding,locale:Locale):string{return displayText(engineRuns(t.titleHex,encoding).map(r=>r.text).join(''),locale,'mission');}
+export function taskName(t:TacticalTask,encoding:LegacyEncoding,locale:Locale):string{const text=engineRuns(t.titleHex,encoding).map(r=>r.text).join('');if(t.id==='task_placeable_waypoint'&&/script_zone\d+/i.test(text))return ({en:'Custom waypoint',es:'Marcador personalizado',pt:'Marcador personalizado',ru:'Личная метка',uk:'Особиста позначка'} as const)[locale];return displayText(text,locale,'mission');}
 export function markerDisplayName(m:TacticalMarker,data:TacticalData,encoding:LegacyEncoding,locale:Locale):string{
+ if(m.kind==='patrol')return patrolSpotName(m.spot,locale);
  const task=data.tasks.find(t=>t.id===m.task);
  if(task)return taskName(task,encoding,locale);
  const raw=engineRuns(m.hintHex,encoding).map(r=>r.text).join('').trim();
  if(m.kind==='object'&&/^(?:trader|mechanic|medic|barman|scout|guide|campfire|level changer)$/i.test(raw))return objectSpotName(m.spot,locale);
  if(raw&&!noHint.test(raw)&&(!technical.test(raw)||own(regionNames,raw)))return normalizeGameText(raw);
  if(m.kind==='object')return objectSpotName(m.spot,locale);
+ if(m.kind==='corpse')return corpseLabel[locale];
  const index=m.kind==='area'?1:m.kind==='task'?6:m.kind==='guider'?7:m.spot==='treasure_searched'?3:m.spot==='treasure_unique'?4:m.spot==='treasure_player'?5:2;
  return labels[locale][index];
 }

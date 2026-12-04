@@ -1,0 +1,12 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {beginAtlasTap,moveAtlasTap,isAtlasTap,atlasRegionHits} from '../packages/map-engine/src/atlas-interaction';
+import {parseAtlas} from '../packages/map-engine/src/atlas';
+const start={x:10,y:20};
+test('single touch with small finger movement opens a region',()=>{const a=beginAtlasTap(null,1,start,0);assert(isAtlasTap(moveAtlasTap(a,1,{x:14,y:24}),1,{x:14,y:24},1,true));});
+test('drag out and back never becomes a tap',()=>{const a=moveAtlasTap(beginAtlasTap(null,1,start,0),1,{x:19,y:20});assert(!isAtlasTap(moveAtlasTap(a,1,start),1,start,1,true));});
+test('pinch invalidates tap even if second pointer is released first',()=>{const a=beginAtlasTap(beginAtlasTap(null,1,start,0),2,{x:40,y:20},1);assert(!isAtlasTap(a,1,start,1,true));assert(!isAtlasTap(a,2,{x:40,y:20},2,true));});
+test('cancel, lost capture, wrong pointer and large final movement cannot open a region',()=>{const a=beginAtlasTap(null,1,start,0);assert(!isAtlasTap(a,1,start,1,false));assert(!isAtlasTap(a,2,start,1,true));assert(!isAtlasTap(a,1,{x:100,y:20},1,true));assert.equal(beginAtlasTap(null,2,start,1),null);});
+const region=(id:string,globalRect:number[],preview=true)=>({id,image:`/maps/atlas/${id}.webp`,preview:preview?`/maps/atlas/${id}-preview.webp`:null,width:2048,height:2048,bounds:[-100,-100,100,100],globalRect,calibration:'candidate'});
+const atlas=parseAtlas({schema:2,global:{image:'/maps/atlas/global.webp',width:4096,height:8192,bounds:[100,200,1124,2834]},maps:{a:region('a',[120,220,220,320]),b:region('b',[180,280,280,380]),c:region('c',[400,400,410,410],false)},unavailable:{}});
+test('region hit testing respects logical origin and overlapping regions',()=>{assert.deepEqual(atlasRegionHits(atlas,{x:30,y:30}),['a']);assert.deepEqual(atlasRegionHits(atlas,{x:90,y:90}),['a','b']);assert.deepEqual(atlasRegionHits(atlas,{x:170,y:170}),['b']);});
+test('empty atlas, missing previews and invalid points do not produce invented regions',()=>{assert.deepEqual(atlasRegionHits(atlas,{x:0,y:0}),[]);assert.deepEqual(atlasRegionHits(atlas,{x:305,y:205}),[]);assert.deepEqual(atlasRegionHits(atlas,{x:NaN,y:90}),[]);});

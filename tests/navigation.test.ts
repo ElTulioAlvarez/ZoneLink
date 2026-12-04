@@ -1,0 +1,15 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {bearingTo,navigationForTask,transitionDestination} from '../packages/map-engine/src/navigation';
+import type {TacticalData,TacticalMarker} from '../packages/protocol/src/modules';
+const names={a:'Alpha',b:'Beta',c:'Gamma',d:'Delta'};
+const hex=(s:string)=>Buffer.from(s).toString('hex');
+const marker=(id:number,level:string,kind:TacticalMarker['kind'],spot:string,hint:string|null=null,task:string|null=null,position:[number,number,number]=[5,0,0]):TacticalMarker=>({id,level,kind,spot,hintHex:hint===null?null:hex(hint),task,position});
+const objective=marker(1,'c','task','storyline_task_location',null,'t');
+const edge=(id:number,from:string,to:string)=>marker(id,from,'object','level_changer_up',`to ${to}`);
+const data=(markers:TacticalMarker[]):TacticalData=>({tasks:[{id:'t',selected:true,storyline:true,titleHex:null,descriptionHex:null}],markers,areasReady:true});
+const nav=(d:TacticalData,level='a')=>navigationForTask(d,level,[0,0,0],names,'windows-1252');
+test('bearing is clockwise from +Z and independent of elevation',()=>{const b=bearingTo([0,10,0],[0,0,1],[3,999,4])!;assert.equal(b.distance,5);assert(Math.abs(b.absolute!-Math.atan2(3,4)*180/Math.PI)<1e-9);assert(Math.abs(b.relative!-b.absolute!)<1e-9);});
+test('relative bearing wraps and rejects undefined heading',()=>{assert.equal(bearingTo([0,0,0],[1,0,0],[0,0,1])?.relative,-90);assert.equal(bearingTo([0,0,0],[0,0,0],[1,0,0])?.relative,null);assert.equal(bearingTo([0,0,0],[0,0,1],[0,8,0])?.absolute,null);assert.equal(bearingTo([Infinity,0,0],[0,0,1],[0,0,0]),null);});
+test('only known directed registered transitions accepted',()=>{assert.equal(transitionDestination(edge(1,'a','the Beta'),names,'windows-1252'),'b');assert.equal(transitionDestination(edge(1,'a','Beta camp'),names,'windows-1252'),null);assert.equal(transitionDestination({...edge(1,'a','Beta'),kind:'area'},names,'windows-1252'),null);assert.equal(transitionDestination(edge(1,'a','Alpha'),names,'windows-1252'),null);});
+test('route uses minimum hops, no reverse inference, no cross-region distance',()=>{const first=edge(2,'a','Beta'),second=edge(3,'b','Gamma');assert.deepEqual(nav(data([objective,first,second])).leg,{target:first,destination:'c',mode:'transition',regions:['a','b','c']});assert.equal(nav(data([objective,first])).leg,null);assert.equal(nav(data([objective,edge(4,'c','Alpha')])).leg,null);const direct=edge(5,'a','Gamma');assert.equal(nav(data([objective,first,second,direct])).leg?.target,direct);});
+test('native local objective and guider take priority; unknown objectives remain unknown',()=>{const guide=marker(4,'a','guider','storyline_task_on_guider',null,'t');assert.equal(nav(data([objective,guide,edge(2,'a','Gamma')])).leg?.mode,'guider');assert.equal(nav(data([objective]),'c').leg?.mode,'objective');assert.equal(nav(data([])).leg,null);assert.equal(nav(data([objective,marker(8,'b','task','storyline_task_location',null,'t'),edge(2,'a','Gamma')])).leg,null);});

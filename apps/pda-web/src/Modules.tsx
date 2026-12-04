@@ -1,6 +1,7 @@
 import {normalizeGameText,normalizeRuns,displayText,categoryFallback} from '../../../packages/i18n/src/game-labels';
 import {useCommands} from './CommandControls';
 import {useEffect,useState} from 'react';
+import {displaySnapshot,type DisplaySnapshot} from '../../../packages/map-engine/src/snapshot-handoff';
 import {isModuleSnapshot,engineRuns,type ModuleSnapshot,type ModuleKind} from '../../../packages/protocol/src/modules';
 import {decodeEngineText,type LegacyEncoding} from '../../../packages/protocol/src/comms';
 import {translator,type Locale} from '../../../packages/i18n/src/index';
@@ -15,11 +16,14 @@ const labels:Record<Locale,string[]>={
 const categories=['_notes','achievements','addons','anomalies','artefacts','characters','factions','features','items','locations','mutants','options'];
 const taskNames:Record<Locale,string[]>={en:['Delivery','Bounty','Fetch','Assault'],es:['Entrega','Recompensa','Recolección','Asalto'],pt:['Entrega','Recompensa','Coleta','Assalto'],ru:['Доставка','Награда','Поиск предметов','Штурм'],uk:['Доставка','Винагорода','Пошук предметів','Штурм']};
 const taskIds=['on_init_delivery_task','setup_bounty_task','setup_fetch_task','setup_assault_task'];
-export function useModule(kind:ModuleKind,ref:string|null,session:number):ModuleSnapshot|null{
- const [snapshot,setSnapshot]=useState<{session:number;value:ModuleSnapshot}|null>(null);
+export function useModule(kind:ModuleKind,ref:string|null,session:number,context:string|null=null):ModuleSnapshot|null{
+ const [snapshot,setSnapshot]=useState<DisplaySnapshot|null>(null);
  useEffect(()=>{if(!ref){setSnapshot(null);return;}let stopped=false,timer:number|undefined;const c=new AbortController();
-  const load=async()=>{try{const r=await fetch(`/api/modules/${kind}`,{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error('snapshot unavailable');const v:unknown=await r.json();if(!isModuleSnapshot(v)||v.kind!==kind||v.ref!==ref)throw Error('snapshot changed');if(!stopped)setSnapshot({session,value:v});}catch{if(!stopped)timer=window.setTimeout(load,500);}};void load();return()=>{stopped=true;c.abort();clearTimeout(timer);};},[kind,ref,session]);
- return ref&&snapshot?.session===session&&snapshot.value.kind===kind&&snapshot.value.ref===ref?snapshot.value:null;
+  // Expire an old display if the replacement cannot be fetched. Do not extend on retries.
+  const expiry=window.setTimeout(()=>setSnapshot(old=>old?.value.ref===ref?old:null),1500);
+  const load=async()=>{try{const r=await fetch(`/api/modules/${kind}`,{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error('snapshot unavailable');const v:unknown=await r.json();if(!isModuleSnapshot(v)||v.kind!==kind||v.ref!==ref)throw Error('snapshot changed');if(!stopped)setSnapshot({session,context,value:v,receivedAt:Date.now()});}catch{if(!stopped)timer=window.setTimeout(load,250);}};void load();return()=>{stopped=true;c.abort();clearTimeout(timer);clearTimeout(expiry);};},[kind,ref,session,context]);
+ const result=displaySnapshot(snapshot,ref,session,context,kind==='tactical');
+ return result?.kind===kind?result:null;
 }
 function EngineText({hex,encoding}:{hex:string|null;encoding:LegacyEncoding}){return <>{normalizeRuns(engineRuns(hex,encoding)).map((r,i)=><span key={i} style={r.color?{color:r.color}:undefined}>{r.text}</span>)}</>;}
 // Keep article text readable if a locally generated asset is unavailable.

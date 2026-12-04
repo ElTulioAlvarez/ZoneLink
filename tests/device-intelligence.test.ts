@@ -1,0 +1,10 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {isModuleSnapshot,type TacticalMarker} from '../packages/protocol/src/modules';
+import {mapIcon,patrolTint,markerVisual} from '../packages/map-engine/src/map-icons';
+import {patrolSpotName} from '../packages/i18n/src/map-spots';
+import {markerDisplayName} from '../packages/i18n/src/game-labels';
+const m:TacticalMarker={id:50,kind:'patrol',spot:'warfare_stalker_spot',level:'l02_garbage',position:[1,2,3],hintHex:null,task:null};
+const frame=(marker:TacticalMarker)=>({schema:1,kind:'tactical',ref:'a-epoch-1',data:{tasks:[],markers:[marker],areasReady:true}});
+test('DEVICE01 permits registered faction spot types only in patrol category',()=>{assert(isModuleSnapshot(frame(m)));assert(isModuleSnapshot(frame({...m,spot:'warfare_csky_spot'})));for(const spot of ['warfare_mutant_spot','deadbody_location_skul','warfare_unknown_spot','squadmate_unknown_spot'])assert(!isModuleSnapshot(frame({...m,spot})));assert(!isModuleSnapshot(frame({...m,kind:'object'})));});
+test('DEVICE01 resolves original squad leader texture and native faction colors',()=>{assert.equal(mapIcon(m).texture,'ui_pda2_squad_leader');assert.equal(patrolTint(m.spot),'#ffff80');assert.equal(patrolTint('warfare_duty_spot'),'#c02020');assert.notEqual(markerVisual(m,false,false,false).color,markerVisual({...m,spot:'warfare_csky_spot'},false,false,false).color);});
+test('DEVICE01 squad labels are human readable in all locales',()=>{assert.equal(patrolSpotName(m.spot,'es'),'Escuadra · Loners');assert.equal(markerDisplayName(m,frame(m).data,'windows-1252','es'),'Escuadra · Loners');for(const locale of ['en','es','pt','ru','uk'] as const)assert(!patrolSpotName(m.spot,locale).includes('warfare_'));});

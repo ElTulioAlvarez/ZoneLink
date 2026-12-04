@@ -6,3 +6,11 @@ export function objectSpotName(spot:string,locale:Locale):string{const i=ids.fin
 export const importantObjectsLabel:Record<Locale,string>={en:'Important objects',es:'Objetos importantes',pt:'Objetos importantes',ru:'Важные объекты',uk:'Важливі об’єкти'};
 
 export const nearbySpotsLabel:Record<Locale,string>={en:'Nearby markers',es:'Marcadores cercanos',pt:'Marcadores próximos',ru:'Ближайшие метки',uk:'Найближчі позначки'};
+
+export const patrolLabel:Record<Locale,string>={en:'Patrols',es:'Patrullas',pt:'Patrulhas',ru:'Отряды',uk:'Загони'};
+const patrolNames:Record<string,string>={warfare_stalker_spot:'Loners',warfare_duty_spot:'Duty',warfare_freedom_spot:'Freedom',warfare_killer_spot:'Mercenaries',warfare_csky_spot:'Clear Sky',warfare_monolith_spot:'Monolith',warfare_army_spot:'Military',warfare_ecolog_spot:'Ecologists',warfare_bandit_spot:'Bandits',warfare_greh_spot:'Sin',warfare_isg_spot:'ISG',warfare_renegade_spot:'Renegades',warfare_zombied_spot:'Zombified'};
+const squadLabel:Record<Locale,string>={en:'Squad',es:'Escuadra',pt:'Esquadrão',ru:'Отряд',uk:'Загін'};
+const memberLabel:Record<Locale,string>={en:'Squad member',es:'Miembro de escuadra',pt:'Membro do esquadrão',ru:'Член отряда',uk:'Член загону'};
+export function patrolSpotName(spot:string,locale:Locale):string{const member=spot.startsWith('squadmate_');const key=member?spot.replace('squadmate_','warfare_').replace('warfare_dolg_','warfare_duty_'):spot;const label=member?memberLabel[locale]:squadLabel[locale];return Object.hasOwn(patrolNames,key)?`${label} · ${patrolNames[key]}`:label;}
+export const corpseLabel:Record<Locale,string>={en:'Casualties',es:'Bajas',pt:'Baixas',ru:'Погибшие',uk:'Загиблі'};
+
