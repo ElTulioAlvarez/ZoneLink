@@ -3,24 +3,9 @@
 local quote=nil
 local function log(s) pcall(function()printf('[ZoneLink-Travel] %s',s)end)end
 function reset() quote=nil end
-local function deny(reason) log("REJECT "..reason);return "rejected" end
+local function deny(reason) log("REJECT "..reason);return "rejected",reason end
 local function valid_id(s) return type(s)=='string' and s:match('^%d+$') and #s<=5 and tonumber(s)>0 and tonumber(s)<65535 end
 local function valid_level(s) return type(s)=='string' and #s<=128 and s:match('^[%w_-]+$') end
-local function native_destination(actor,rawid,region)
- if not actor or not actor:alive() then return nil,nil,'ACTOR_UNAVAILABLE' end
- if not actor:item_in_slot(8) or not item_device.is_pda_charged(true) then return nil,nil,'PDA_UNAVAILABLE' end
- if not valid_id(rawid) or not valid_level(region) then return nil,nil,'INVALID_DESTINATION' end
- -- Keep the real PDA context menu and the remote menu from competing.
- if actor:active_slot()==8 then return nil,nil,'HOLSTER_PDA' end
- local i=tonumber(rawid);local o=alife_object(i)
- if not o then return nil,nil,'OBJECT_NOT_FOUND' end
- if o:clsid()~=clsid.smart_terrain then return nil,nil,'NOT_SMART_TERRAIN' end
- local exists=level.map_has_object_spot(i,'fast_travel')
- if not (exists==true or type(exists)=='number' and exists>0) then return nil,nil,'MARKER_NOT_REGISTERED' end
- local actual=alife():level_name(game_graph():vertex(o.m_game_vertex_id):level_id())
- if actual~=region then return nil,nil,'REGION_MISMATCH' end
- return i,o
-end
 local function provider()
  local m=game_fast_travel
  if not m then return end
@@ -31,6 +16,27 @@ local function provider()
  end
  if rawget(_G,'zz_game_fast_travel_limiter') then return 'limited' end
  return 'native'
+end
+function provider_mode() return provider() end
+local function native_destination(actor,rawid,region,spot,mode)
+ if not actor or not actor:alive() then return nil,nil,'ACTOR_UNAVAILABLE' end
+ if not actor:item_in_slot(8) or not item_device.is_pda_charged(true) then return nil,nil,'PDA_UNAVAILABLE' end
+ if not valid_id(rawid) or not valid_level(region) then return nil,nil,'INVALID_DESTINATION' end
+ -- Keep the real PDA context menu and the remote menu from competing.
+ if actor:active_slot()==8 then return nil,nil,'HOLSTER_PDA' end
+ local i=tonumber(rawid);local o=alife_object(i)
+ if not o then return nil,nil,'OBJECT_NOT_FOUND' end
+ if spot=='fast_travel' then
+  if o:clsid()~=clsid.smart_terrain then return nil,nil,'NOT_SMART_TERRAIN' end
+  local exists=level.map_has_object_spot(i,spot)
+  if not (exists==true or type(exists)=='number' and exists>0) then return nil,nil,'MARKER_NOT_REGISTERED' end
+ else
+  if mode~='native' and mode~='limited' then return nil,nil,'SETTLEMENT_REQUIRED' end
+  if not zonelink_tactical.travel_spot_registered(actor,i,spot) then return nil,nil,'MARKER_NOT_REGISTERED' end
+ end
+ local actual=alife():level_name(game_graph():vertex(o.m_game_vertex_id):level_id())
+ if actual~=region then return nil,nil,'REGION_MISMATCH' end
+ return i,o
 end
 local function menu_for(i,region)
  -- Same callback chain as pda.property_box_add_properties, without constructing native UI.
@@ -49,7 +55,9 @@ local function menu_for(i,region)
   end
  end}
  SendScriptCallback('map_spot_menu_add_property',menu,i,region,'')
- if #matching~=1 then log('MENU provider='..mode..' items='..items..' ordinary='..#matching);return nil,nil,nil,#matching==0 and 'NO_NATIVE_OPTION' or 'AMBIGUOUS_NATIVE_OPTION' end
+ if #matching~=1 then
+  local ok,state=pcall(function()return ui_options.get('gameplay/fast_travel/state')end)
+  log('MENU provider='..mode..' items='..items..' ordinary='..#matching..' debug='..tostring(DEV_DEBUG==true)..' native_state='..(ok and tostring(state) or 'unavailable')); return nil,nil,nil,#matching==0 and 'NO_NATIVE_OPTION' or 'AMBIGUOUS_NATIVE_OPTION' end
  return matching[1],mode,menu
 end
 -- FFT 2.20 can randomize the displayed duration on each menu generation.
@@ -59,16 +67,22 @@ local function comparable(label,mode)
  return label
 end
 local function hx(s)return (s:gsub('.',function(c)return string.format('%02x',string.byte(c))end))end
-function command(actor,action,rawid,region,request_id,quote_id)
+function command(actor,action,rawid,region,request_id,quote_id,spot)
  local old=quote;quote=nil -- any request consumes the previous quote; never auto-retry
- local i,o,why=native_destination(actor,rawid,region);if not i then return deny(why) end
+ spot=(spot==nil or spot=='-') and 'fast_travel' or spot
+ if type(spot)~='string' or #spot>128 or not spot:match('^[%w_-]+$') then return deny('INVALID_SPOT') end
+ if not valid_id(rawid) or not valid_level(region) then return deny('INVALID_DESTINATION') end
+ local mode=provider();if not mode then return deny('UNKNOWN_PROVIDER') end
+ log('REQUEST '..action..' provider='..mode..' id='..tostring(rawid)..' region='..tostring(region)..' spot='..spot)
+ local i,o,why=native_destination(actor,rawid,region,spot,mode);if not i then return deny(why) end
  local now=os.time()
  if action=='travel.execute' then
-  if not old or old.id~=quote_id or old.i~=i or old.region~=region or old.name~=o:name() or old.actor~=actor:id() or old.pda~=actor:item_in_slot(8):id() or old.origin~=level.name() or now<old.time or now-old.time>20 then return deny('QUOTE_CONTEXT_OR_EXPIRY') end
+  if not old or old.id~=quote_id or old.i~=i or old.region~=region or old.spot~=spot or old.name~=o:name() or old.actor~=actor:id() or old.pda~=actor:item_in_slot(8):id() or old.origin~=level.name() or now<old.time or now-old.time>20 then return deny('QUOTE_CONTEXT_OR_EXPIRY') end
  elseif action~='travel.quote' then return deny('INVALID_ACTION') end
- local label,mode,menu,why=menu_for(i,region);if not label then return deny(why) end
+ local label,menuMode,menu,why=menu_for(i,region);if not label then return deny(why) end
+ if menuMode~=mode then return deny('PROVIDER_CHANGED') end
  if action=='travel.quote' then
-  quote={id=request_id,i=i,region=region,name=o:name(),actor=actor:id(),pda=actor:item_in_slot(8):id(),origin=level.name(),time=now,label=label,mode=mode}
+  quote={id=request_id,i=i,region=region,spot=spot,name=o:name(),actor=actor:id(),pda=actor:item_in_slot(8):id(),origin=level.name(),time=now,label=label,mode=mode}
   log('QUOTE '..mode..' '..i..' '..region)
   return 'quoted','{"labelHex":"'..hx(label)..'","provider":"'..mode..'"}'
  end

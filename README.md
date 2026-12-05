@@ -1,40 +1,104 @@
 # ZONE//LINK
 
-**Real-time external PDA companion for S.T.A.L.K.E.R. Anomaly G.A.M.M.A.**  
-Orangutans Engineering Division — MK.V / MIRROR
+## External PDA Companion for S.T.A.L.K.E.R. G.A.M.M.A.
 
-## Why ZoneLink exists
+**Version 1.0.0 RC2**
 
-ZoneLink was born because FSR made the in-game PDA blurry. Instead of disabling upscaling, we built an external, real-time, network-connected PDA.
+Developed by AntimatterMX.
+Orangutans Engineering Division.
 
-The goal is a legible, immersive second-screen companion that reads the actual game state and respects the equipped PDA and its battery. No engine binary patches or DLL injection are required by ZoneLink.
+### Why ZoneLink exists
 
-## Current development status
+FSR made the in-game PDA blurry.
+Instead of disabling upscaling, we built an external,
+real-time, bidirectional PDA companion.
 
-- Live position, orientation, battery and in-game time; local maps and global atlas.
-- Responsive browser interface, touch navigation, authenticated LAN access and five UI languages (English, Spanish, Portuguese, Russian, Ukrainian).
-- Eight PDA tabs implemented in read-only mode and field-tested on the current GAMMA/neXt-Ray setup: Area Map, Taskboard, Statistics, Relations, Contacts, Guide, Radio and Messages.
-- Original character portraits and live news; Guide artwork validated.
-- COMMAND01 adds opt-in remote Taskboard and radio actions, pending real-engine validation. Native message history, mission markers, stashes, custom waypoints, device progression and fast travel remain development targets. See `COMMAND-LINK.md`.
+Evolution was insufficient. We compiled our own.
 
-## Architecture
+### Features
 
-Lua addon → double-buffered local IPC → Node.js/TypeScript bridge → HTTP/WebSocket → React PDA. Large modules use independent, revisioned snapshots. The game remains the authority for permissions and state.
+- All eight original PDA tabs.
+- Real-time player position, orientation and PDA battery.
+- Interactive regional maps and global atlas.
+- Multi-resolution textures and touch navigation.
+- Dynamic faction intelligence and patrol markers.
+- Authorized stalker and mutant death markers.
+- Original portraits, news and encyclopedia artwork.
+- Bidirectional mission selection and Taskboard.
+- Remote radio and music player controls.
+- Custom waypoints with native engine integration.
+- Local and cross-region navigation.
+- Native Fast Travel and Fair Fast Travel support.
+- Authenticated local network connections.
+- Desktop, laptop and mobile browser support.
+- English, Spanish, Russian, Ukrainian and Portuguese PDA UI.
+- Native Windows launcher.
+- Automated installation and local asset extraction.
 
-## Development
+### Requirements
 
-Current field-tested host: Windows / GAMMA with neXt-Ray. Browser clients tested on Windows, Linux and Android; Linux game-host support is not yet validated.
+- Windows x64.
+- S.T.A.L.K.E.R. Anomaly with GAMMA 0.9.5 RC3.
+- neXt-Ray engine (required).
+- Mod Organizer 2.
+- A modern web browser.
 
-Install the addon in MO2 and prepare local game assets with the tools described in `LIVE-LINK.md`, `CARTOGRAPHER.md`, `FIELD-TERMINAL.md`, `I18N.md`, `MIRROR-PORTRAITS.md` and `MIRROR-MODULES.md`. In the workspace run:
+Fair Fast Travel is optional.
+ZoneLink respects the active game's travel restrictions.
 
-```sh
-npm install
-npm run typecheck
-npm test
-npm run build
-npm run dev:bridge
-```
+No separate Node.js, Python, .NET or development tools
+are required by the distributed application.
 
-Default local address: `http://127.0.0.1:7410/`. Configure `ZONELINK_LAN_IP` for trusted private LAN clients and use the session code printed by the bridge. HTTP is not encrypted; do not expose the bridge to the internet.
+### Architecture
 
-Game maps, textures, portraits and other generated resources must be extracted locally from the player's installation. They are not distributed by this repository. This is an independent community project, not an official GAMMA or GSC Game World product.
+Lua / X-Ray Engine
+    -> Double-buffered IPC
+    -> Node.js Bridge
+    -> HTTP / WebSocket
+    -> React PDA
+
+Native launcher: C# / .NET / Windows Forms.
+Installer: Inno Setup.
+Asset extraction: Python / Pillow.
+
+### Installation
+
+The standalone installer deploys ZoneLink, extracts
+game assets locally and installs the MO2 addon:
+
+ZoneLink - AntimatterMX
+
+Select your Anomaly directory, MO2 installation and
+desired profile. Launch GAMMA and open ZoneLink.
+
+### Network security
+
+Remote access is intended for trusted private networks.
+LAN connections use session-code authentication.
+HTTP traffic is not encrypted.
+Do not expose the bridge directly to the internet.
+
+### Credits
+
+Thanks to GSC Game World, the Anomaly and GAMMA teams,
+the neXt-Ray developers, Catspaw and the modding
+community whose work made this project possible.
+
+See CREDITS.md for acknowledgements.
+
+ZoneLink is an independent community project.
+Original game assets are extracted locally and are
+not distributed with this repository.
+
+### Release status
+
+RC2 has passed initial installation and gameplay validation.
+Extended gameplay testing and public release preparation
+are in progress.
+
+### Orangutans Engineering Division
+
+We can build a fusion reactor.
+Please connect the ground wire first.
+
+MONKE FLIP SUCCESSFUL.

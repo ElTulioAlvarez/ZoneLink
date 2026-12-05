@@ -18,7 +18,7 @@ local function dispatch(actor,f)
   -- Travel independently validates the live native marker, region, actor/PDA,
   -- and the exact short-lived quote context before invoking the provider.
   if zonelink_modules.current_ref('tactical')~=f[7] then log('TRAVEL_REVISION_ADVANCED '..f[2]) end
-  return zonelink_travel.command(actor,action,f[10],f[8],f[2],f[9])
+  return zonelink_travel.command(actor,action,f[10],f[8],f[2],f[9],f[11])
  elseif action=='waypoint.place' or action=='waypoint.set' or action=='waypoint.edit' or action=='waypoint.delete' then
   if zonelink_modules.current_ref('tactical')~=f[7] then return 'rejected' end
   return zonelink_tactical.waypoint_command(actor,action,f[8],f[9],f[10],f[11])
@@ -72,14 +72,16 @@ function payload(actor,state,region,section,seq)
  if f then
   -- Consume before invoking native code, even if it raises an error.
   rotate()
-  local result='rejected'; local quote_json; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
-  if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>15 or now>expiry or expiry>now+4 then result='expired'
+  local result='rejected'; local quote_json;local reason;local travel=f[6]:match('^travel%.')~=nil; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
+  if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>15 or now>expiry or expiry>now+4 then result='expired';if travel then reason='MAILBOX_EXPIRED';log('TRAVEL_MAILBOX_EXPIRED '..f[2]) end
   elseif actor:alive() and item_device.is_pda_charged(true) then
    local ok,value,extra=pcall(dispatch,actor,f);result=ok and value or 'engine_error';if ok and value=='quoted' then quote_json=extra end
-   if not ok then log('NATIVE_ERROR '..tostring(value):sub(1,160)) end
+   if travel and ok and value=='rejected' and type(extra)=='string' and #extra<=64 and extra:match('^[A-Z_]+$') then reason=extra end
+   if not ok then if travel then reason='ENGINE_ERROR' end;log('NATIVE_ERROR '..tostring(value):sub(1,160)) end
    if f[6]~='travel.quote' then pcall(function() zonelink_modules.invalidate((f[6]=='task.select' or f[6]:match('^waypoint%.') or f[6]:match('^travel%.')) and 'tactical' or f[6]:match('^board%.') and 'taskboard' or 'radio') end) end
+  elseif travel then reason='PDA_UNAVAILABLE'
   end
-  ack='{"id":"'..f[2]..'","result":"'..result..'"'..(quote_json and ',"quote":'..quote_json or '')..'}';log(f[6]..' '..result..' '..f[2])
+  ack='{"id":"'..f[2]..'","result":"'..result..'"'..(quote_json and ',"quote":'..quote_json or '')..(reason and ',"reason":"'..reason..'"' or '')..'}';log(f[6]..' '..result..' '..f[2])
  end
  return '{"token":"'..token..'","scope":"'..scope..'","ack":'..(ack or 'null')..'}'
 end

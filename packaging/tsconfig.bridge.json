@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false, "rootDir": "..", "outDir": "../build/bridge",
+    "module": "NodeNext", "moduleResolution": "NodeNext",
+    "rewriteRelativeImportExtensions": true, "allowImportingTsExtensions": true,
+    "types": ["node"], "lib": ["ES2022", "DOM"]
+  },
+  "include": ["../apps/bridge/src/index.ts"]
+}

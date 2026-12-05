@@ -88,3 +88,7 @@ p.waypoint_is_scriptzone=true;assert(place('garbage')=='dispatched' and created=
 assert(waypoint_command(actor,'waypoint.delete','-','-','103','-')=='dispatched' and current==nil)
 assert(spatial_calls==5 and xml_calls==0)
 print('PASS WAYPOINT03: local/remote placement, graph rejection, coordinate validation, PDA gate, old temporary cleanup, pin preservation')
+
+assert(travel_spot_registered(actor,40,'ui_pda2_trader_location'));assert(not travel_spot_registered(actor,40,'campfire_lit'));assert(not travel_spot_registered(actor,60,'deadbody_location_whtx'));assert(not travel_spot_registered(actor,0,'storyline_task_location'));
+entries[100]={{spot_type='secondary_task_location',text='wp'}};objects[wp]={current_target=100};native[wp]={};states[wp]=1;assert(travel_spot_registered(actor,100,'secondary_task_location'));states[wp]=2;assert(not travel_spot_registered(actor,100,'secondary_task_location'));
+zonelink_travel={provider_mode=function()return 'native'end};assert(capture():find('"travelMode":"native"',1,true));print('PASS RC1 live travel marker and provider publication')
