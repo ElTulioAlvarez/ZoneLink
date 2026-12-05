@@ -305,6 +305,24 @@ function waypoint_command(actor,action,a,b,rawid,extra)
  end
  return 'rejected'
 end
+-- Only static registered spots and active mission targets are candidates. The travel
+-- provider still decides whether a native menu action exists for each candidate.
+function travel_spot_registered(actor,i,s)
+ if not id(i) or i==0 or type(s)~='string' then return false end
+ if areas[s] or stashes[s] or important[s] then return registered(i,s) end
+ if not taskspots[s] and not guiders[s] then return false end
+ if not registered(i,s) then return false end
+ local tm=task_manager.get_task_manager()
+ for key,t in pairs(tm.task_info or {}) do
+  local native=active_task(actor,key,t)
+  if native and taskspots[s] and t.current_target==i then return true end
+  if native and guiders[s] and actor:is_active_task(native)==true and id(t.current_target) then
+   local region=location(t.current_target)
+   if region and region~=level.name() and safe(function()return task_objects.get_guider(region)end)==i then return true end
+  end
+ end
+ return false
+end
 function capture()
  local actor=db.actor;assert(actor and actor:alive() and actor:item_in_slot(8) and item_device.is_pda_charged(true),'PDA unavailable')
  local tm=task_manager.get_task_manager();local registry=tm.task_info;assert(type(registry)=='table','task registry unavailable')
@@ -330,5 +348,7 @@ function capture()
  capture_patrols(markers)
  capture_bodies(markers)
  assert(#markers<=4096,'marker limit');table.sort(tasks);table.sort(markers)
- return '{"tasks":'..arr(tasks)..',"markers":'..arr(markers)..',"areasReady":'..tostring(completed~=nil)..waypoint_state()..'}'
+ local travel=safe(function()return zonelink_travel.provider_mode()end)
+ local travel_json=(travel=='native' or travel=='limited' or travel=='fair') and ',"travelMode":'..q(travel) or ''
+ return '{"tasks":'..arr(tasks)..',"markers":'..arr(markers)..',"areasReady":'..tostring(completed~=nil)..waypoint_state()..travel_json..'}'
 end

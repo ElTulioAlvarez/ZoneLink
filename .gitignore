@@ -56,3 +56,19 @@ docs/*.html
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Production packaging artifacts
+*.exe
+*.dll
+*.pdb
+*.msi
+*.pyc
+__pycache__/
+[Bb]in/
+[Oo]bj/
+.venv/
+*.frame
+*.tmp
+
+# Local configuration
+settings.json

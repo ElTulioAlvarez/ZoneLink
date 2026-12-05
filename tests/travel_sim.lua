@@ -30,3 +30,18 @@ slot=8;assert(q()=='rejected');slot=2;duration=' (1:05)';assert(q()=='quoted');d
 game_fast_travel.script_version='2.3.2';assert(q()=='quoted');game_fast_travel.script_version='unknown';assert(e()=='rejected');assert(q()=='rejected');game_fast_travel.script_version=nil;zz_game_fast_travel_limiter={};result,extra=q();assert(result=='quoted' and extra:find('"provider":"limited"',1,true));assert(e()=='dispatched' and clicks==3)
 color='%c[255,255,255,255]';assert(q()=='quoted');assert(e()=='dispatched' and clicks==4);color='';slot=8;assert(q()=='rejected' and messages[#messages]:find('HOLSTER_PDA',1,true));slot=2;registered=false;assert(q()=='rejected' and messages[#messages]:find('MARKER_NOT_REGISTERED',1,true));registered=true;allowed=false;assert(q()=='rejected' and messages[#messages]:find('NO_NATIVE_OPTION',1,true));allowed=true
 print('PATHFINDER simulation passed: native, FFT, limiter, menu denial, changed quote, replay, expiry, context, unregistered, ambiguous, unknown provider and no false success')
+
+-- A non-settlement is merely a candidate; never dispatch without the native menu.
+local old_cls=o.clsid;o.clsid=function()return 2 end
+local visible=true
+zonelink_tactical={travel_spot_registered=function(a,i,s)return visible and a==actor and i==12 and s=='secondary_task_location'end}
+local function qs()return command(actor,'travel.quote','12','cordon',a,'-','secondary_task_location')end
+local function es()return command(actor,'travel.execute','12','cordon',b,a,'secondary_task_location')end
+zz_game_fast_travel_limiter=nil;game_fast_travel.script_version=nil
+assert(qs()=='quoted');assert(es()=='dispatched' and clicks==5)
+assert(qs()=='quoted');assert(e()=='rejected' and clicks==5)
+assert(qs()=='quoted');visible=false;assert(es()=='rejected' and clicks==5);assert(qs()=='rejected');visible=true
+allowed=false;assert(qs()=='rejected');allowed=true
+game_fast_travel.script_version='2.20.0';assert(qs()=='rejected' and clicks==5)
+game_fast_travel.script_version=nil;assert(qs()=='quoted');game_fast_travel.script_version='2.20.0';assert(es()=='rejected' and clicks==5)
+print('PASS RC1: registered non-settlement, native denial, spot binding, disappearance, FFT restriction and provider change')
