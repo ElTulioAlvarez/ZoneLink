@@ -1,14 +1,18 @@
 # ZONE//LINK — AntimatterMX
 
-Independent companion project by AntimatterMX / Orangutans Engineering Division.
+Independent companion project by AntimatterMX / PRIMATE ENGINEERING DIVISION.
 
-## Acknowledgements (draft, not a license audit)
+## Public RC2 acknowledgements
+
+ZoneLink v1.0.0-rc.2 is publicly available on GitHub Releases and ModDB. These acknowledgements are not a completed third-party license audit.
 
 - S.T.A.L.K.E.R. / GSC Game World — original game and universe.
 - Anomaly and GAMMA development teams and contributors — modpack, engine and game systems.
 - neXt-Ray contributors — engine interfaces used by the validated build.
 - Catspaw and contributors — Personal Adjustable Waypoint, Milspec PDA and Fair Fast Travel integration.
-- Authors of Kill Tracker, map, portrait, UI and other active mods — data and graphics read locally from the player's installation. Exact names and versions will be verified against the selected GAMMA profile before publication.
+- Authors of Kill Tracker, map, portrait, UI and other active mods — data and graphics read locally from the player's installation. Exact component names and versions still require verification against the selected GAMMA profile.
 - Node.js, ws, React, Vite, TypeScript, Python and Pillow contributors — development/runtime tools.
 
-No endorsement is implied. This lab package does not redistribute GAMMA, neXt-Ray, original game assets or third-party Lua provider scripts. Acknowledgement is not permission to redistribute. Third-party license notices and exact component attribution must be completed before public release.
+The public ModDB listing also acknowledges AntimatterMX, Catspaw, Ishmaeel, Ozicom23, themrdemonized / Demonized, Grok / Grokitach and Bazingarrey. This list does not assign ownership of specific components without verification.
+
+No endorsement is implied. ZoneLink is designed to extract required original game assets locally and does not bundle the GAMMA or neXt-Ray distributions or third-party Lua provider scripts. Acknowledgement is not permission to redistribute. The project is listed as MIT on ModDB; third-party components remain subject to their respective licenses. Exact component attribution and a complete third-party license and notice review remain outstanding verification tasks; public release does not establish that these checks have been completed.
