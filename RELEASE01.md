@@ -1,5 +1,7 @@
 # ZONE//LINK — RELEASE01 / Production Runtime
 
+> **Historical engineering note:** This document records the development milestone named above, not the current public installation procedure. Its original limitations, test results and pending items describe that milestone and are preserved for traceability. For the public RC2 installer and current requirements, see [README.md](README.md) and the [v1.0.0-rc.2 release](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2).
+
 Internal Windows x64 portable lab build, **not** a public installer. Requires GAMMA 0.9.5 with neXt-Ray. Fair Fast Travel is optional. The addon folder name is `ZoneLink - AntimatterMX` (Windows does not permit a literal backslash in a folder name).
 
 ## Build in ReleaseLab
