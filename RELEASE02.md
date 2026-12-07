@@ -1,4 +1,6 @@
 # RELEASE02 — Native Launcher (source preview)
+
+> **Historical engineering note:** This document records the development milestone named above, not the current public installation procedure. Its original limitations, test results and pending items describe that milestone and are preserved for traceability. For the public RC2 installer and current requirements, see [README.md](README.md) and the [v1.0.0-rc.2 release](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2).
 AntimatterMX / Orangutans Engineering Division
 
 This add-on to RELEASE01 is a Windows Forms .NET 10 source project. No compiled executable is included. It does not change the bridge, frontend, MO2 addon, game resources, or saves. It expects an existing, validated RELEASE01 portable directory. `Start-ZoneLink.cmd` continues to work as a fallback; do not use it simultaneously with the launcher.
