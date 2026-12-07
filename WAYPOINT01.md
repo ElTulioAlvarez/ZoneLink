@@ -1,5 +1,7 @@
 # MK.IX — WAYPOINT01 / Mission navigation
 
+> **Historical engineering note:** This document records the development milestone named above, not the current public installation procedure. Its original limitations, test results and pending items describe that milestone and are preserved for traceability. For the public RC2 installer and current requirements, see [README.md](README.md) and the [v1.0.0-rc.2 release](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2).
+
 Source-only overlay for DEVICE02 (`feature/device-intelligence`). The map and stylesheet were compared with the repository's current branch before editing. No Lua, bridge, protocol, dependency or asset changes.
 
 - A compact heading-relative arrow, horizontal distance and objective label are driven by existing live telemetry and selected native mission. Direct local objective has priority, then a local native guider.
