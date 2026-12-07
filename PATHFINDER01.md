@@ -1,5 +1,7 @@
 # ZONE//LINK MK.X — PATHFINDER01
 
+> **Historical engineering note:** This document records the development milestone named above, not the current public installation procedure. Its original limitations, test results and pending items describe that milestone and are preserved for traceability. For the public RC2 installer and current requirements, see [README.md](README.md) and the [v1.0.0-rc.2 release](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2).
+
 Experimental native travel integration. Base: validated WAYPOINT03 + ATLAS-MOBILE-HOTFIX01 (86 Node tests). No game files from Anomaly or other addons are redistributed or overwritten.
 
 ## Implementation
