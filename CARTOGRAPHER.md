@@ -1,5 +1,7 @@
 # CARTOGRAPHER / 0.0.4 — preparation 01
 
+> **Historical engineering note:** This document records the development milestone named above, not the current public installation procedure. Its original limitations, test results and pending items describe that milestone and are preserved for traceability. For the public RC2 installer and current requirements, see [README.md](README.md) and the [v1.0.0-rc.2 release](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2).
+
 Pilot levels: Cordon (`l01_escape`), Garbage (`l02_garbage`), Great Swamps (`k00_marsh`).
 
 Extract this package into `E:\ZoneLink` on the `feature/cartographer` branch. Existing bridge, Lua addon, frontend, package.json and lockfile are unchanged.
