@@ -1,5 +1,5 @@
 -- ZONE//LINK DATA LINK 0.0.2b DIAGNOSTICS | read-only game telemetry, local file IPC.
-local INTERVAL = 200 -- milliseconds of engine time; change to 500 for 2 Hz
+local INTERVAL = 50 -- LIVE-LINK02: 20 Hz nominal telemetry
 local RETRY = 2000
 local seq, last, interval, paths, failed = 0, nil, INTERVAL, nil, false
 

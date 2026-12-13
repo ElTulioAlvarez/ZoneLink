@@ -73,7 +73,7 @@ function payload(actor,state,region,section,seq)
   -- Consume before invoking native code, even if it raises an error.
   rotate()
   local result='rejected'; local quote_json;local reason;local travel=f[6]:match('^travel%.')~=nil; local base,expiry=tonumber(f[4]),tonumber(f[5]); local now=os.time()
-  if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>15 or now>expiry or expiry>now+4 then result='expired';if travel then reason='MAILBOX_EXPIRED';log('TRAVEL_MAILBOX_EXPIRED '..f[2]) end
+  if not base or not expiry or base%1~=0 or expiry%1~=0 or seq<=base or seq-base>60 or now>expiry or expiry>now+4 then result='expired';if travel then reason='MAILBOX_EXPIRED';log('TRAVEL_MAILBOX_EXPIRED '..f[2]) end
   elseif actor:alive() and item_device.is_pda_charged(true) then
    local ok,value,extra=pcall(dispatch,actor,f);result=ok and value or 'engine_error';if ok and value=='quoted' then quote_json=extra end
    if travel and ok and value=='rejected' and type(extra)=='string' and #extra<=64 and extra:match('^[A-Z_]+$') then reason=extra end

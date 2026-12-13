@@ -21,6 +21,22 @@ export async function readFrame(file: string): Promise<Frame|null> {
     return value ? {value,mtime:b.mtimeMs,file} : null;
   } catch { return null; }
 }
+export function sampleRate(
+  points: readonly {time:number}[]
+): number|null {
+  if (points.length < 2) return null;
+
+  const elapsed =
+    points[points.length-1].time - points[0].time;
+
+  if (!Number.isFinite(elapsed) || elapsed < 500)
+    return null;
+
+  return Math.round(
+    (points.length-1)*100000/elapsed
+  )/100;
+}
+
 export class Reader {
   private files: string[]; private current: Frame|null = null; private observed = 0;
   private ratePoints: {time:number;seq:number}[] = [];
@@ -33,8 +49,7 @@ export class Reader {
   }
   get sampleHz(): number|null {
     if (this.status().link !== 'online' || this.ratePoints.length < 2) return null;
-    const first=this.ratePoints[0], last=this.ratePoints[this.ratePoints.length-1];
-    return last.time-first.time < 500 ? null : Math.round((last.seq-first.seq)*100000/(last.time-first.time))/100;
+    return sampleRate(this.ratePoints);
   }
   async poll(): Promise<boolean> {
     const frames=(await Promise.all(this.files.map(readFrame))).filter((x): x is Frame=>x!==null);

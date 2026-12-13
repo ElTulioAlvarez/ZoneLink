@@ -79,11 +79,12 @@ for(const s of servers)s.on('upgrade',(req,socket,head)=>{
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
 });
 wss.on('connection',ws=>{ws.on('error',()=>ws.terminate());ws.on('message',()=>ws.close(1008,'Read only'));ws.send(JSON.stringify(msg()));});
+const POLL_INTERVAL_MS = 25;
 let running=true, timer:ReturnType<typeof setTimeout>|undefined, lastLink='', lastSend=0;
 async function loop(){
  if(!running)return;
  try{const updated=await reader.poll(),m=msg(),now=Date.now();if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>262144)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
- catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,100);
+ catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,POLL_INTERVAL_MS);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});
 server.listen(PORT,host,()=>{console.log(`ZONE//LINK 1.0.0-release01\nLOCAL http://127.0.0.1:${PORT}/\nHTTP /api/status | WS /ws\nCOMMAND LINK ${commands.enabled?'ARMED':'READ ONLY'}\nReading ${dir}`);void loop();});
