@@ -9,6 +9,47 @@ from prepare_cartographer import sha, sections, rect, roots, candidates, record,
 from PIL import Image
 
 
+NO_MAP_TEXTURES = frozenset({'ui_nomap', 'ui_nomap2', 'nomap', 'map_nomap', 'map_nomap2'})
+
+
+def generic_texture_archive(rel):
+    return bool(re.fullmatch(r'textures(?:_ui)?\.db\d*', Path(rel).name, re.I))
+
+
+def discover_map_archives(db_root: Path):
+    """Dedicated map DBs plus generic/UI texture volumes, never actor/weapon DBs."""
+    found = []
+    for p in db_root.rglob('*'):
+        if not p.is_file() or not re.search(r'\.db\d*$', p.name, re.I):
+            continue
+        rel = p.relative_to(db_root)
+        in_textures = 'textures' in [v.lower() for v in rel.parts[:-1]]
+        dedicated = bool(re.search(r'(^|[_-])maps?([_.-]|$)', p.name, re.I)) and (
+            in_textures or p.name.lower().startswith(('textures_', 'map.', 'maps.', 'map_', 'maps_')))
+        if dedicated or (in_textures and generic_texture_archive(rel)):
+            found.append(rel.as_posix())
+    return sorted(found)
+
+
+def packed_map_members(folder: Path, allow_flat=True):
+    """Generic/level archives must have a map directory; dedicated DBs may be flat."""
+    result = {}
+    for f in sorted(folder.rglob('*')):
+        if not f.is_file() or f.suffix.lower() != '.dds':
+            continue
+        if (allow_flat and f.parent == folder) or f.parent.name.lower() == 'map':
+            result.setdefault(f.name.lower(), []).append(f)
+    return result
+
+
+def unique_packed_map(matches, rel):
+    if not matches:
+        return None
+    if len(matches) > 1 and len({sha(f) for _, f in matches}) != 1:
+        raise ValueError(f'Ambiguous packed map texture: {rel}')
+    return matches[0]
+
+
 def logical_rect(raw):
     try: return rect(raw)
     except (ValueError, TypeError, AttributeError): return None
@@ -40,19 +81,54 @@ def main():
     output=root/'apps/pda-web/public/maps/atlas'; output.mkdir(parents=True,exist_ok=True)
     report={'schema':2,'profile':profile,'layout':None,'maps':{},'errors':{},'warnings':[]}
     registry={'schema':2,'global':None,'maps':{},'unavailable':{}}
+    map_archives=discover_map_archives(game/'db')
+    report['map_archives']=map_archives
+    report['packed_map_inventory']={}
+    report['loose_map_inventory']={}
+    report['level_dds_inventory']={}
+    for name, base in layers:
+        folder=base/'textures/map'
+        if folder.is_dir():
+            report['loose_map_inventory'][name]=sorted(
+                p.relative_to(base).as_posix() for p in folder.rglob('*')
+                if p.is_file() and p.suffix.lower()=='.dds')
+    print(f'[ MAP DATABASES ] {map_archives}',flush=True)
     with tempfile.TemporaryDirectory(prefix='zl-atlas-') as tmp, tempfile.TemporaryDirectory(prefix='.atlas-',dir=output) as st:
         temp=Path(tmp); stage=Path(st); extracted={}
+        map_indexes={}
         def archive(rel):
             if args.no_unpack: return None
             if rel not in extracted:
-                try: extracted[rel]=unpack(game,game/'db'/rel,temp)
+                try:
+                    # Split DB volumes may share Path.stem; never unpack into the same folder.
+                    bucket=temp/'archives'/Path(rel)
+                    bucket.mkdir(parents=True,exist_ok=True)
+                    extracted[rel]=unpack(game,game/'db'/rel,bucket)
                 except Exception as e:
                     extracted[rel]=None; report['warnings'].append(f'{rel}: {e}')
             return extracted[rel]
-        def texture(rel):
+        def map_index(db):
+            if db not in map_indexes:
+                folder=archive(db)
+                index=packed_map_members(folder, allow_flat=not generic_texture_archive(db)) if folder else {}
+                map_indexes[db]=index
+                report['packed_map_inventory'][db]=sorted(
+                    f.relative_to(folder).as_posix() for files in index.values() for f in files
+                ) if folder else []
+            return map_indexes[db]
+        def texture(rel, level_source=None):
             found=candidates(layers,rel)
             if found: return found[0]
             if not args.no_packed_textures:
+                if tuple(p.lower() for p in rel.parts[:2])==('textures','map'):
+                    matches=[(db,f) for db in map_archives
+                             for f in map_index(db).get(rel.name.lower(),[])]
+                    if level_source:
+                        origin, folder = level_source
+                        matches.extend((origin, f) for f in
+                            packed_map_members(folder, allow_flat=False).get(rel.name.lower(), []))
+                    selected=unique_packed_map(matches,rel)
+                    if selected: return selected
                 for db in ('textures/textures_ui.db0','textures/textures.db0'):
                     folder=archive(db)
                     if folder and (folder/rel).is_file(): return (db,folder/rel)
@@ -106,10 +182,21 @@ def main():
                     shutil.copyfile(cfg[1],evidence/f'{level}.ltx')
                     local=sections(cfg[1]).get('level_map',{})
                     bounds=rect(local['bound_rect']); rel=texture_path(local['texture'])
-                    if rel.stem.lower() in ('ui_nomap','ui_nomap2','nomap'): raise ValueError('Engine no-map placeholder')
-                    selected=texture(rel); gr=logical_rect(data.get(level,{}).get('global_rect'))
+                    gr=logical_rect(data.get(level,{}).get('global_rect'))
                     # Tiny/degenerate rectangles are underground/auxiliary in base layout; don't use as exact atlas positions.
                     inset=gr is None or min(gr[2]-gr[0],gr[3]-gr[1])<=2
+                    level_source=None
+                    if inset and not args.no_packed_textures and not args.no_unpack:
+                        db=f'levels/level_{level}.db0'
+                        folder=cleanup or (archive(db) if (game/'db'/db).is_file() else None)
+                        if folder:
+                            cleanup=folder
+                            level_source=(db,folder)
+                            report['level_dds_inventory'][level]=sorted(
+                                f.relative_to(folder).as_posix() for f in folder.rglob('*')
+                                if f.is_file() and f.suffix.lower()=='.dds')
+                    if rel.stem.lower() in NO_MAP_TEXTURES: raise ValueError(f'Engine no-map placeholder: {rel}')
+                    selected=texture(rel,level_source)
                     w,h=save_map(selected[1],stage/f'{level}.webp',None if inset else stage/f'{level}-preview.webp')
                     item={'id':level,'image':f'/maps/atlas/{level}.webp','width':w,'height':h,'bounds':bounds,'globalRect':gr,'preview':None if inset else f'/maps/atlas/{level}-preview.webp','calibration':'candidate'}
                     registry['maps'][level]=item
@@ -119,6 +206,9 @@ def main():
                     registry['unavailable'][level]=str(e); report['errors'][level]=str(e); print(f'[ SKIP ] {level}: {e}',flush=True)
                 finally:
                     if cleanup: shutil.rmtree(cleanup,ignore_errors=True)
+            # Record potential alternative map assets even when all configured DDS files were loose.
+            if not args.no_unpack and not args.no_packed_textures:
+                for db in map_archives: map_index(db)
             if not registry['maps']: raise ValueError('No usable regional maps; keeping previous registry')
             (stage/'registry.json').write_text(json.dumps(registry,indent=2,allow_nan=False),encoding='utf-8')
             for f in stage.iterdir():
