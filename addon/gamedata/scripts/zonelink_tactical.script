@@ -1,5 +1,8 @@
 -- TACTICAL01: native active tasks and registered map spots. No teleport or hidden-object lookup.
 local jobs,cursor,completed,building,last_scan,last_tick,transition_ids
+local atlas_logged
+-- ATLAS02-HF2: compatibility discovery is independent of legacy scans.
+local compat_enabled,compat_scan,compat_known,compat_finished
 local hex={};for i=0,255 do hex[string.char(i)]=string.format('%02x',i) end
 local function hx(v,cap) if type(v)~='string' then return 'null' end;return '"'..v:sub(1,cap):gsub('.',hex)..'"' end
 local function ident(v) return type(v)=='string' and #v<=128 and v~='.' and v~='..' and v:match('^[%w_.%-]+$') end
@@ -146,7 +149,7 @@ local function capture_bodies(out)
   end
  end
 end
-function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil end
+function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil;atlas_logged=nil;compat_enabled,compat_scan,compat_known,compat_finished=nil,nil,nil,nil end
 local function discover_transitions()
  local ids={};local ok=pcall(function()
   alife():iterate_objects(function(o)
@@ -157,6 +160,81 @@ local function discover_transitions()
   end)
  end)
  return ids,ok
+end
+-- ATLAS02: native bulk registry supplements legacy discovery. Never trust cached
+-- native coordinates or export a spot outside the existing category allowlists.
+local function bulk_candidates()
+ local ok,rows=pcall(function()
+  local fn=level.map_get_all_object_spots
+  if type(fn)~='function' then
+   error('API unavailable: '..type(fn))
+  end
+  return fn()
+ end)
+ if not atlas_logged then
+  pcall(function()
+   printf(string.format(
+    '[ZoneLink-ATLAS02-PROBE] ok=%s result_type=%s detail=%s',
+    tostring(ok),type(rows),
+    ok and 'native call returned' or tostring(rows)
+   ))
+  end)
+ end
+ if not ok or type(rows)~='table' then return nil end
+ local candidates,seen,count={}, {},0
+ for _,e in pairs(rows) do
+  count=count+1;if count>32768 then return nil end
+  if type(e)=='table' and id(e.id) and type(e.spot_type)=='string' then
+   local s=e.spot_type
+   local kind=important[s] and 'object' or areas[s] and 'area' or stashes[s] and 'stash' or nil
+   if kind then
+    local key=kind..':'..e.id
+    if not seen[key] then
+     seen[key]=true;candidates[#candidates+1]={id=e.id,kind=kind}
+     if #candidates>16384 then return nil end
+    end
+   end
+  end
+ end
+ return candidates,count
+end
+-- ATLAS02-HF2: enumerate only IDs; do not inspect positions or NPC state here.
+-- Native registration and the existing important allowlist are authoritative.
+local function compat_log(message)
+ pcall(function()printf('[ZoneLink-ATLAS02-COMPAT] '..message)end)
+end
+local function compat_tick(now)
+ if not compat_enabled or not completed then return end
+ if not compat_scan then
+  if compat_finished and now-compat_finished<60000 then return end
+  local ids,seen={},{}
+  local ok=pcall(function()
+   alife():iterate_objects(function(o)
+    local i=safe(function()return o.id end)
+    if id(i) and not seen[i] then seen[i]=true;ids[#ids+1]=i end
+   end)
+  end)
+  if not ok then
+   compat_finished=now;compat_log('enumeration_failed');return
+  end
+  compat_scan={ids=ids,cursor=1,found={},count=0}
+  compat_known=compat_known or {}
+  compat_log(string.format('begin ids=%d',#ids))
+ end
+ local scan=compat_scan
+ for n=1,64 do
+  local i=scan.ids[scan.cursor];if i==nil then break end
+  scan.cursor=scan.cursor+1
+  if next(spots(i,important)) then
+   scan.found[i]=true;compat_known[i]=true;scan.count=scan.count+1
+  end
+ end
+ if scan.cursor>#scan.ids then
+  compat_known=scan.found;compat_scan=nil;compat_finished=now
+  compat_log(string.format('complete scanned=%d registered_poi_ids=%d',#scan.ids,scan.count))
+ elseif (scan.cursor-1)%4096==0 then
+  compat_log(string.format('progress scanned=%d total=%d registered_poi_ids=%d',scan.cursor-1,#scan.ids,scan.count))
+ end
 end
 local function begin(now)
  jobs,building,cursor,last_scan={}, {},1,now;local seen={}
@@ -176,6 +254,30 @@ local function begin(now)
  -- Previously known static candidates can also carry service and transition spots.
  local count=#jobs;for n=1,count do if jobs[n].kind=='area' then add(jobs[n].id,'object')end end
  assert(#jobs<=16384,'candidate limit')
+ local before=#jobs;local native,total=bulk_candidates();local source='legacy'
+ if native then
+  -- Preserve the legacy candidates if the merged native list would exceed the cap.
+  local extra=0
+  for _,j in ipairs(native) do if not seen[j.kind..':'..j.id] then extra=extra+1 end end
+  if before+extra<=16384 then
+   for _,j in ipairs(native) do add(j.id,j.kind) end
+   source='native+legacy'
+  end
+ end
+ -- Only use the broad compatibility scan when the bulk API is unavailable.
+ compat_enabled=source=='legacy'
+ if compat_enabled then
+  for i in pairs(compat_known or {}) do
+   if #jobs>=16384 then break end
+   add(i,'object')
+  end
+ else
+  compat_scan,compat_known,compat_finished=nil,nil,nil
+ end
+ if not atlas_logged then
+  atlas_logged=true
+  pcall(function()printf(string.format('[ZoneLink-ATLAS02] source=%s native_rows=%d legacy=%d total=%d added=%d',source,total or 0,before,#jobs,#jobs-before))end)
+ end
 end
 function tick(now)
  if last_tick and now<last_tick then reset() end
@@ -186,6 +288,9 @@ function tick(now)
    if next(spots(j.id,j.kind=='stash' and stashes or j.kind=='object' and important or areas)) then building[#building+1]={id=j.id,kind=j.kind} end
   end
   if cursor>#jobs then completed=building;jobs,building,cursor=nil,nil,nil end
+ else
+  -- Share the existing tick budget: never scan both sets in the same tick.
+  compat_tick(now)
  end
 end
 local function active_task(actor,key,t)
