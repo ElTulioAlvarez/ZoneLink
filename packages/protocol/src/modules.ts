@@ -10,6 +10,8 @@ const icon=(v:unknown)=>v===null||validIcon(v);
 const bool=(v:unknown)=>v===null||typeof v==='boolean';
 const num=(v:unknown)=>v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<1e12;
 export interface GuideEntry {id:string;category:string;titleHex:string|null;bodyHex:string|null;extraHex:string|null;icon:string|null}
+export interface TaskboardCategory {id:string;labelHex:string|null}
+export interface TaskboardData {entries:Offer[];categories?:TaskboardCategory[]}
 export interface Offer {id:string;category:string;npc:number;nameHex:string|null;portrait:string|null;blocked:boolean|null;titleHex:string|null;detailsHex:string|null;descriptionHex:string|null;icon:string|null}
 export interface RadioState {radio:boolean|null;channel:number|null;radioVolume:number|null;playerVolume:number|null;player:boolean|null;playing:boolean|null;loop:number|null;shuffle:boolean|null;playlistHex:string|null;trackHex:string|null;lengthMs:number|null;playlists:number|null;busy:boolean|null}
 export interface TacticalTask {id:string;selected:boolean;storyline:boolean;titleHex:string|null;descriptionHex:string|null}
@@ -25,13 +27,19 @@ function isTactical(d:Record<string,unknown>):boolean{
  const ids=new Set((tasks as TacticalTask[]).map(t=>t.id));if(ids.size!==tasks.length||(tasks as TacticalTask[]).filter(t=>t.selected).length>1)return false;
  return markers.every(m=>obj(m)&&typeof m.id==='number'&&Number.isInteger(m.id)&&m.id>=0&&m.id<65535&&typeof m.kind==='string'&&Object.hasOwn(allowedSpots,m.kind)&&typeof m.spot==='string'&&allowedSpots[m.kind as TacticalMarker['kind']].includes(m.spot)&&validIcon(m.level)&&Array.isArray(m.position)&&m.position.length===3&&m.position.every(p=>typeof p==='number'&&Number.isFinite(p)&&Math.abs(p)<1e8)&&text(m.hintHex,1024)&&(m.icon===undefined||icon(m.icon))&&((m.kind==='task'||m.kind==='guider')?typeof m.task==='string'&&ids.has(m.task):m.task===null));
 }
-export type ModuleSnapshot={schema:1;ref:string}&({kind:'guide';data:{entries:GuideEntry[]}}|{kind:'taskboard';data:{entries:Offer[]}}|{kind:'radio';data:RadioState}|{kind:'tactical';data:TacticalData});
+export type ModuleSnapshot={schema:1;ref:string}&({kind:'guide';data:{entries:GuideEntry[]}}|{kind:'taskboard';data:TaskboardData}|{kind:'radio';data:RadioState}|{kind:'tactical';data:TacticalData});
 export const moduleLimit:Record<ModuleKind,number>={guide:4194304,taskboard:524288,radio:16384,tactical:4194304};
+function isTaskboardCategories(v:unknown):boolean{
+ if(v===undefined)return true;
+ if(!Array.isArray(v)||v.length>256)return false;
+ if(!v.every(c=>obj(c)&&validIcon(c.id)&&text(c.labelHex,512)))return false;
+ return new Set(v.map(c=>c.id)).size===v.length;
+}
 export function isModuleSnapshot(v:unknown):v is ModuleSnapshot{
  if(!obj(v)||v.schema!==1||!validRef(v.ref)||!obj(v.data))return false;const d=v.data;
  if(v.kind==='tactical')return isTactical(d);
  if(v.kind==='guide')return Array.isArray(d.entries)&&d.entries.length<=1024&&d.entries.every(e=>obj(e)&&validIcon(e.id)&&validIcon(e.category)&&text(e.titleHex,1024)&&text(e.bodyHex,65536)&&text(e.extraHex,65536)&&icon(e.icon));
- if(v.kind==='taskboard')return Array.isArray(d.entries)&&d.entries.length<=256&&d.entries.every(e=>obj(e)&&validIcon(e.id)&&validIcon(e.category)&&typeof e.npc==='number'&&Number.isInteger(e.npc)&&e.npc>=0&&e.npc<=65535&&text(e.nameHex,1024)&&icon(e.portrait)&&bool(e.blocked)&&text(e.titleHex,2048)&&text(e.detailsHex,16384)&&text(e.descriptionHex,16384)&&icon(e.icon));
+ if(v.kind==='taskboard')return isTaskboardCategories(d.categories)&&Array.isArray(d.entries)&&d.entries.length<=256&&d.entries.every(e=>obj(e)&&validIcon(e.id)&&validIcon(e.category)&&typeof e.npc==='number'&&Number.isInteger(e.npc)&&e.npc>=0&&e.npc<=65535&&text(e.nameHex,1024)&&icon(e.portrait)&&bool(e.blocked)&&text(e.titleHex,2048)&&text(e.detailsHex,16384)&&text(e.descriptionHex,16384)&&icon(e.icon));
  if(v.kind==='radio')return ['radio','player','playing','shuffle','busy'].every(k=>bool(d[k]))&&['channel','radioVolume','playerVolume','loop','lengthMs','playlists'].every(k=>num(d[k]))&&text(d.playlistHex,1024)&&text(d.trackHex,2048);
  return false;
 }

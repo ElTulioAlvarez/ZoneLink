@@ -46,9 +46,20 @@ local function guide()
 end
 local function taskboard()
  local m=pda_taskboard; local data=m.get_data(); assert(type(data)=='table','no board')
- local out,seen={},{}
+ local out,seen,categories,keys={},{},{},{}
  for cat,list in pairs(data) do
-  if type(cat)=='string' and type(list)=='table' then
+  if type(list)=='table' and id(cat)~='null' then
+   keys[#keys+1]=cat
+  end
+ end
+ assert(#keys<=256,'too many task categories')
+ table.sort(keys)
+ for _,cat in ipairs(keys) do
+  local list=data[cat]
+  if type(list)=='table' then
+   local label=get(function()return game.translate_string('st_pda_caption_'..cat)end)
+   if type(label)~='string' or label=='' or label=='st_pda_caption_'..cat or #label>512 then label=nil end
+   categories[#categories+1]='{"id":'..id(cat)..',"labelHex":'..hx(label,512)..'}'
    for _,task in ipairs(list) do
     if type(task)=='table' and type(task.task_id)=='string' and type(task.npc_id)=='number' and id(cat)~='null' and id(task.task_id)~='null' then
      local npc=level.object_by_id(task.npc_id); local key=cat..':'..task.task_id..':'..task.npc_id
@@ -62,8 +73,8 @@ local function taskboard()
    end
   end
  end
- table.sort(out)
- return '{"entries":'..arr(out)..'}'
+ -- Preserve each native offer list order; do not sort serialized cards.
+ return '{"entries":'..arr(out)..',"categories":'..arr(categories)..'}'
 end
 local function upvalue(fn,key)
  if type(fn)~='function' or not debug or type(debug.getupvalue)~='function' then return nil end

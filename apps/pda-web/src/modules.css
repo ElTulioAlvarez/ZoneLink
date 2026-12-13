@@ -1,3 +1,22 @@
 .modules-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.modules-controls input{flex:1;min-width:100px}.modules-controls select{max-width:55%}.guide-layout{display:grid;grid-template-columns:minmax(150px,30%) minmax(0,1fr);gap:8px;min-height:0;flex:1}.guide-list,.guide-article,.radio-card,.offer-card{border:1px solid #505940;padding:9px;min-width:0}.guide-list button{display:block;width:100%;text-align:left;margin-bottom:4px;white-space:normal;overflow-wrap:anywhere}.guide-list button[aria-pressed=true],.radio-dial .selected{background:#435a30;color:#d5e9af}.guide-art{display:block;width:auto;height:auto;max-width:100%;max-height:320px;object-fit:contain;margin:0 0 12px}.engine-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.guide-article h3,.offer-card h3,.radio-card h3{margin:0 0 8px;color:#d1dbb4}.offer-card{margin-bottom:6px;background:#20271c}.offer-card header{display:flex;align-items:center;gap:10px;margin-bottom:6px}.offer-card header>div{flex:1;min-width:0;overflow-wrap:anywhere}.radio-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px}.radio-card{background:#20271c}.radio-card dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}.radio-card dd{margin:0;overflow-wrap:anywhere}.radio-dial{display:flex;justify-content:space-around;border:1px solid #505940;padding:12px;gap:8px}.radio-dial span{border:1px solid #505940;padding:10px;flex:1;text-align:center}@media(max-width:650px){.guide-layout{grid-template-columns:1fr;grid-template-rows:minmax(70px,30%) minmax(0,1fr)}.radio-layout{grid-template-columns:1fr}.modules-controls{gap:4px}.guide-list,.guide-article{padding:5px}}
 
 .command-status,.command-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.command-status{padding:5px;border:1px solid #505940}.command-status [role=status]{color:#d6bf85}.command-buttons button,.command-status button,.offer-card button,.radio-dial button{padding:8px 12px;min-height:36px}.radio-dial button{flex:1}.modules-panel button:disabled{opacity:.5}.command-buttons{margin-top:12px}
+
+/* TASKBOARD02: native category navigation and independently scrolling offers. */
+.taskboard-layout{display:grid;grid-template-columns:minmax(160px,26%) minmax(0,1fr);gap:10px;flex:1;min-height:0;min-width:0}
+.taskboard-categories{border:1px solid #505940;padding:6px}
+.taskboard-categories button{display:flex;align-items:center;text-align:left;gap:8px;width:100%;min-height:46px;margin-bottom:5px;padding:7px;white-space:normal;background:#252e20}
+.taskboard-categories button[aria-pressed=true]{background:#435a30;color:#d5e9af;border-color:#a5bb79}
+.taskboard-categories button img{width:30px;height:30px;object-fit:contain;flex:none}
+.taskboard-categories button span{flex:1;min-width:0;overflow-wrap:anywhere}
+.taskboard-categories button b{font-variant-numeric:tabular-nums;font-weight:500;flex:none}
+.taskboard-offers{min-width:0;min-height:0}
+.taskboard-category-title{margin:0 0 8px;color:#c7d6a8}
+.taskboard-no-details{color:#aeb69c}
+.taskboard-compact{display:none}
+@media (max-width:800px), (max-height:500px) and (orientation:landscape){
+ .taskboard-layout{display:flex;flex-direction:column;gap:5px}
+ .taskboard-categories{display:none}
+ .taskboard-compact{display:block;width:100%;min-width:0;min-height:38px;flex:none;background:#242e20;color:#d2dbb7;border:1px solid #65754d;font:inherit;padding:5px 7px}
+ .taskboard-search span{font-size:11px}
+}
