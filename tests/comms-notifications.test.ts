@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialNotifications as initial,notificationReducer as reduce,type NotificationState} from '../packages/protocol/src/comms-notifications.ts';
+import type {News} from '../packages/protocol/src/comms.ts';
+const n=(id:number):News=>({id,timeHex:'',captionHex:'41',bodyHex:'42',truncated:false});
+const frame=(s:NotificationState,ids:number[],key='1:boot-1',savedThrough=0)=>reduce(s,{type:'observe',key,entries:ids.map(n),savedThrough});
+test('initial buffer is baseline, no historical alert',()=>{const s=frame(initial,[7,8,9]);assert.equal(s.cursor,9);assert.equal(s.unread,0);assert.equal(s.toast,null);});
+test('only new serials trigger, repeated frames are same object',()=>{const s=frame(frame(initial,[1]),[1,2,3]);assert.equal(s.unread,2);assert.equal(s.toast?.latest.id,3);assert.equal(s.toast?.count,2);assert.equal(frame(s,[1,2,3]),s);});
+test('save cutoff never replays persisted events',()=>{const s=frame(frame(initial,[1]),[1,2,3],'1:boot-1',2);assert.equal(s.unread,1);assert.equal(s.toast?.latest.id,3);assert.equal(frame(s,[2,3],'1:boot-1',3),s);});
+test('timeline change resets even if serials overlap',()=>{const s=frame(frame(frame(initial,[1]),[2]),[2,3],'1:boot-2');assert.equal(s.unread,0);assert.equal(s.toast,null);assert.equal(frame(s,[3,4],'1:boot-2').unread,1);});
+test('suspend and reconnect do not replay buffer',()=>{const s=reduce(frame(frame(initial,[1]),[2]),{type:'suspend'});assert.equal(s.key,null);assert.equal(frame(s,[1,2,3]).unread,0);});
+test('opening messages marks read and suppresses alerts while reading',()=>{let s=frame(frame(initial,[1]),[2]);s=reduce(s,{type:'view',viewing:true});assert.equal(s.unread,0);assert.equal(s.toast,null);s=frame(s,[3]);assert.equal(s.unread,0);s=reduce(s,{type:'view',viewing:false});assert.equal(frame(s,[3,4]).unread,1);});
+test('dismiss does not mark messages read or dismiss a newer batch',()=>{const s=frame(frame(initial,[1]),[2]);const next=frame(s,[3]);assert.equal(reduce(next,{type:'dismiss',batch:s.toast!}),next);const dismissed=reduce(next,{type:'dismiss',batch:next.toast!});assert.equal(dismissed.toast,null);assert.equal(dismissed.unread,2);});
+test('serial gaps and duplicate IDs never inflate count',()=>{const s=frame(frame(initial,[1]),[100,100,101]);assert.equal(s.unread,2);assert.equal(s.toast?.count,2);});

@@ -1,7 +1,9 @@
 import {regionName,deviceName} from '../../../packages/i18n/src/game-labels';
 import {ModulesPanel} from './Modules';
 import {usePortraitRegistry} from './Portrait';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
+import {initialNotifications,notificationReducer,type NotificationBatch} from '../../../packages/protocol/src/comms-notifications';
+import {NotificationToast,notificationCount,notificationLabels} from './Notifications';
 import { createRoot } from 'react-dom/client';
 import { isLiveMessage, type LiveMessage } from '@zonelink/protocol';
 import './style.css';
@@ -24,17 +26,19 @@ function App(){
   function changeLanguage(value:LanguagePreference){setLanguage(value);try{localStorage.setItem('zonelink.language',value);}catch{}}
 
   const [data,setData]=useState<LiveMessage|null>(null),[connected,setConnected]=useState(false);
+  const [notices,dispatchNotice]=useReducer(notificationReducer,initialNotifications);
+  const dismissNotice=useCallback((batch:NotificationBatch)=>dispatchNotice({type:'dismiss',batch}),[]);
   useEffect(()=>{
     let stopped=false, ws:WebSocket|undefined, timer:number|undefined, watchdog:number|undefined, retry=500;
-    const arm=()=>{clearTimeout(watchdog);watchdog=window.setTimeout(()=>{setData(null);ws?.close();},3500);};
+    const arm=()=>{clearTimeout(watchdog);watchdog=window.setTimeout(()=>{setData(null);dispatchNotice({type:'suspend'});ws?.close();},3500);};
     const connect=()=>{
       if(stopped)return;
       const u=new URL('/ws',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';
       ws=new WebSocket(u);arm();
       ws.onopen=()=>{if(stopped)return;setConnected(true);retry=500;arm();};
-      ws.onmessage=e=>{if(stopped)return;try{const v:unknown=JSON.parse(e.data);if(isLiveMessage(v)){setData(v);arm();}}catch{/* invalid message ignored */}};
+      ws.onmessage=e=>{if(stopped)return;try{const v:unknown=JSON.parse(e.data);if(isLiveMessage(v)){const f=v.status.telemetry,c=f?.commsContext;if(v.status.link==='online'&&f?.state==='active'&&c&&f.messages)dispatchNotice({type:'observe',key:`${v.session}:${c.timeline}`,savedThrough:c.savedThrough,entries:f.messages.entries});else dispatchNotice({type:'suspend'});setData(v);arm();}}catch{/* invalid message ignored */}};
       ws.onerror=()=>ws?.close();
-      ws.onclose=()=>{clearTimeout(watchdog);if(stopped)return;setConnected(false);setData(null);timer=window.setTimeout(connect,retry);retry=Math.min(retry*2,5000);};
+      ws.onclose=()=>{clearTimeout(watchdog);if(stopped)return;setConnected(false);setData(null);dispatchNotice({type:'suspend'});timer=window.setTimeout(connect,retry);retry=Math.min(retry*2,5000);};
     };connect();return()=>{stopped=true;clearTimeout(timer);clearTimeout(watchdog);ws?.close();};
   },[]);
   const s=connected?data?.status:undefined,t=s?.link==='online'?s.telemetry:null,active=t?.state==='active';
@@ -44,15 +48,19 @@ function App(){
   const link=tr(!connected?'wsOffline':s?.link??'waiting');
   const tabs=['areaMap','taskboard','statistics','relations','contacts','guide','radio','messages'] as const;
   const [tab,setTab]=useState<'areaMap'|'statistics'|'relations'|'contacts'|'messages'|'guide'|'taskboard'|'radio'>('areaMap');
+  const selectTab=(next:typeof tab)=>{setTab(next);dispatchNotice({type:'view',viewing:next==='messages'});};
+  const unread=active?notices.unread:0;
+  const unreadLabel=notificationLabels[locale].unread;
   const registry=usePortraitRegistry(active===true);
   const [full,setFull]=useState(false);
   useEffect(()=>{const update=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',update);return()=>document.removeEventListener('fullscreenchange',update);},[]);
   const toggleFull=()=>{if(document.fullscreenElement)void document.exitFullscreen().catch(()=>{});else void document.documentElement.requestFullscreen?.().catch(()=>{});};
   return <main className="terminal"><header className="terminal-head"><div className="brand"><h1>ZONE//LINK</h1><small>MK.IX / {tr('fieldTerminal')}</small></div><div className="head-status"><span className={s?.link==='online'?'ok':'warn'}>{link}</span><span className="battery-status" aria-label={tr('battery')}><span className="battery"><i style={{width:`${charge??0}%`}}/></span>{charge===null?'—':`${formatNumber(locale,charge,0)}%`}</span><strong>{clock}</strong><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')} title={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select>{document.fullscreenEnabled&&<button onClick={toggleFull} aria-label={full?tr('exitFullscreen'):tr('fullscreen')} title={tr('fullscreen')}>{full?'↙':'⛶'}</button>}</div></header>
-  <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map(key=><button key={key} aria-current={key===tab?'page':undefined} disabled={!['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)} onClick={()=>{if(key==='areaMap'||key==='statistics'||key==='relations'||key==='contacts'||key==='messages'||key==='guide'||key==='taskboard'||key==='radio')setTab(key);}} title={['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)?tr(key):tr('pending')}>{tr(key)}</button>)}</nav>
-  <nav className="compact-tabs" aria-label={tr('modules')}><select className="module-picker" aria-label={tr('modules')} value={tab} onChange={e=>{const next=tabs.find(k=>k===e.target.value);if(next)setTab(next);}}>{tabs.map(k=><option key={k} value={k}>{tr(k)}</option>)}</select><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select></nav>
+  <nav className="pda-tabs" aria-label={tr('modules')}>{tabs.map(key=><button key={key} aria-current={key===tab?'page':undefined} disabled={!['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)} onClick={()=>{if(key==='areaMap'||key==='statistics'||key==='relations'||key==='contacts'||key==='messages'||key==='guide'||key==='taskboard'||key==='radio')selectTab(key);}} title={['areaMap','statistics','relations','contacts','messages','guide','taskboard','radio'].includes(key)?tr(key):tr('pending')}>{tr(key)}{key==='messages'&&unread>0&&<span className="zl-comms-unread" aria-label={`${unreadLabel}: ${unread}`} title={`${unreadLabel}: ${unread}`}>{notificationCount(unread)}</span>}</button>)}</nav>
+  <nav className="compact-tabs" aria-label={tr('modules')}><select className="module-picker" aria-label={tr('modules')} value={tab} onChange={e=>{const next=tabs.find(k=>k===e.target.value);if(next)selectTab(next);}}>{tabs.map(k=><option key={k} value={k}>{tr(k)}{k==='messages'&&unread>0?` (${notificationCount(unread)})`:''}</option>)}</select><select className="language-picker" value={language} onChange={e=>changeLanguage(e.target.value as LanguagePreference)} aria-label={tr('language')}><option value="auto">{tr('auto')} ({autoLocale.toUpperCase()})</option>{locales.map(l=><option key={l} value={l}>{localeNames[l]}</option>)}</select></nav>
   <div className="map-slot" hidden={tab!=='areaMap'}><Cartographer icons={registry} visible={tab==='areaMap'} telemetry={t??null} locale={locale} session={data?.session??0} commandToken={active&&data?.commandsEnabled?t.command?.token??null:null}/></div>{(tab==='statistics'||tab==='relations')&&<MirrorPanel tab={tab} mirror={active?t.mirror??null:null} portrait={active?t.portrait??null:null} registry={registry} active={active} locale={locale}/> }{(tab==='contacts'||tab==='messages')&&<CommsPanel key={`${data?.session??0}:${t?.commsContext?.timeline??''}`} tab={tab} contacts={active?t.contacts??null:null} messages={active?t.messages??null:null} registry={registry} active={active} locale={locale}/>}
   {(tab==='guide'||tab==='taskboard'||tab==='radio')&&<ModulesPanel key={tab} kind={tab} commandToken={active&&data?.commandsEnabled?t.command?.token??null:null} refId={active?t.modules?.[tab]??null:null} session={data?.session??0} active={active} locale={locale} registry={registry}/>}
+  <NotificationToast batch={active?notices.toast:null} locale={locale} registry={registry} onOpen={()=>selectTab('messages')} onDismiss={dismissNotice}/>
   <footer className="statusbar"><span className="sector" title={active?t.level??'':''}>{active?regionName(t.level,locale):tr('noPosition')}</span><span className="coords">{['X','Y','Z'].map((a,i)=><span key={a}>{a} <b>{active?fmt(t.position?.[i]):'—'}</b></span>)}</span><span className="device" title={t?.pda??''}>{deviceName(t?.pda,locale)} · {t?tr(t.state):'—'}</span><span className="metrics-inline">{s?.link==='online'&&data?.sampleHz!=null?`${formatNumber(locale,data.sampleHz)} Hz`:'— Hz'} · {s?.ageMs==null?'—':`${s.ageMs} ms`} · #{t?.seq??'—'}</span></footer></main>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
