@@ -1,4 +1,4 @@
-"""Build local atlas assets from the selected MO2 profile. Never modifies GAMMA."""
+"""Build local atlas assets from standalone Anomaly or a selected MO2 profile."""
 from __future__ import annotations
 import argparse, json, re, shutil, tempfile, zipfile, os
 from pathlib import Path
@@ -72,14 +72,28 @@ def main():
     p.add_argument('--mo2',type=Path,default=Path(r'E:\GAMMA\GAMMA RC3'))
     p.add_argument('--profile'); p.add_argument('--no-unpack',action='store_true')
     p.add_argument('--no-packed-textures',action='store_true')
+    p.add_argument(
+        '--standalone',
+        action='store_true',
+        help='Use the game directory directly, without MO2.'
+    )
     args=p.parse_args(); root,game,mo2=(x.resolve() for x in (args.root,args.game,args.mo2))
     if not (root/'apps/pda-web').is_dir(): raise SystemExit('ZoneLink workspace not found')
-    profile=profile_name(mo2,args.profile); layers=roots(mo2,game,profile)
+    if args.standalone:
+        if args.profile:
+            p.error('--profile cannot be used with --standalone')
+        if not (game/'db').is_dir():
+            p.error('Standalone game database directory not found')
+        profile='Standalone Anomaly'
+        layers=[('base loose', game/'gamedata')]
+    else:
+        profile=profile_name(mo2,args.profile)
+        layers=roots(mo2,game,profile)
     print(f'[ PROFILE ] {profile}',flush=True)
     stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     evidence=root/'research/cartography'/f'atlas-{stamp}'; evidence.mkdir(parents=True)
     output=root/'apps/pda-web/public/maps/atlas'; output.mkdir(parents=True,exist_ok=True)
-    report={'schema':2,'profile':profile,'layout':None,'maps':{},'errors':{},'warnings':[]}
+    report={'schema':2,'mode':'standalone' if args.standalone else 'mo2','profile':profile,'layout':None,'maps':{},'errors':{},'warnings':[]}
     registry={'schema':2,'global':None,'maps':{},'unavailable':{}}
     map_archives=discover_map_archives(game/'db')
     report['map_archives']=map_archives
