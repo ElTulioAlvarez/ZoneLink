@@ -78,7 +78,7 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
   let result;try{result=historyPage(archive,url.searchParams,commsSession.live(next),next.day);}catch{res.writeHead(400).end();return;}
   res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(result));return;
  }
- const match=/^\/api\/modules\/(guide|taskboard|radio|tactical)$/.exec(p);
+ const match=/^\/api\/modules\/(guide|taskboard|radio|tactical|statistics)$/.exec(p);
  if(match){const k=match[1] as ModuleKind;const before=reader.status().telemetry,ref=before?.state==='active'?before.modules?.[k]:null,session=reader.session;
   if(!ref){res.writeHead(409).end();return;}
   const snapshot=await readModule(dir,k,ref),after=reader.status().telemetry;

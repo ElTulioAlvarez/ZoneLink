@@ -1,5 +1,5 @@
 -- MK.V MODULES02: read-only snapshots, no native actions invoked.
-local specs={guide={interval=10000,max=4194304},taskboard={interval=2000,max=524288},radio={interval=1000,max=16384},tactical={interval=1000,max=4194304}}
+local specs={guide={interval=10000,max=4194304},taskboard={interval=2000,max=524288},radio={interval=1000,max=16384},tactical={interval=1000,max=4194304},statistics={interval=10000,max=4194304}}
 local cache,context,counter={},nil,0
 local epoch=tostring({}):gsub('[^%w]','')..tostring(os and os.time and os.time() or 0)
 local function get(f) local ok,v=pcall(f); if ok then return v end end
@@ -84,7 +84,57 @@ local function radio()
  local m=ui_pda_radio_tab; local p=m.get_plyr_param(); if type(p)~='table' then p={} end
  return '{"radio":'..bool(upvalue(m.action_radio_start,'radio_state'))..',"channel":'..num(upvalue(m.action_radio_ch,'radio_selected'))..',"radioVolume":'..num(upvalue(m.action_radio_v_up,'radio_vol'))..',"playerVolume":'..num(upvalue(m.action_plyr_v_up,'plyr_vol'))..',"player":'..bool(p.state)..',"playing":'..bool(get(function()return p.now:playing()end))..',"loop":'..num(p.loop)..',"shuffle":'..bool(p.shuffle)..',"playlistHex":'..hx(p.playlist,1024)..',"trackHex":'..hx(p.display,2048)..',"lengthMs":'..num(get(function()return p.now:length()end))..',"playlists":'..num(get(m.get_num_of_plyr))..',"busy":'..bool(get(m.is_snd_playing))..'}'
 end
-local readers={guide=guide,taskboard=taskboard,radio=radio,tactical=function()return zonelink_tactical.capture()end}
+-- MIRROR04: read only, never call achievement functors or calculate_rankings.
+local function statistics()
+ local function bounded(v,cap) return hx(type(v)=='string' and #v<=cap and v or nil,cap) end
+ local function integer(v) return num(type(v)=='number' and v>=0 and v%1==0 and v or nil) end
+ local function translate(key)
+  if type(key)~='string' or key=='' then return nil end
+  return get(function()return game.translate_string(key)end)
+ end
+ local actor=db.actor
+ local elapsed=get(function()return game.get_game_time():diffSec(level.get_start_time())end)
+ if type(elapsed)=='number' and elapsed>=0 and elapsed<1e12 then elapsed=math.floor(elapsed) else elapsed=nil end
+ local total=get(function()
+  local n=0
+  for _,v in pairs(game_statistics.actor_visited_levels) do if type(v)=='boolean' then n=n+1 end end
+  return n>0 and n or nil
+ end)
+ local rep=get(function()return translate(utils_obj.get_reputation_name(actor:character_reputation()))end)
+ local achievements=get(function()
+  local list,seen={},{}
+  local n=ini_sys:line_count('achievements') or 0
+  assert(n<=256,'too many achievements')
+  for i=0,n-1 do
+   local _,key=ini_sys:r_line('achievements',i,'','')
+   if id(key)~='null' and not seen[key] and game_achievements.has_achievement(key)==true then
+    seen[key]=true
+    local function field(k) return get(function()return ini_sys:r_string_ex(key,k)end) end
+    list[#list+1]='{"id":'..id(key)..',"nameHex":'..bounded(translate(field('name')),512)..',"descriptionHex":'..bounded(translate(field('desc')),4096)..',"hintHex":'..bounded(translate(field('hint')),4096)..',"icon":'..id(field('icon'))..'}'
+   end
+  end
+  return arr(list)
+ end)
+ local position=nil
+ local ranking=get(function()
+  local n=pda.get_rankings_array_size()
+  assert(type(n)=='number' and n%1==0 and n>=0 and n<=255,'invalid ranking size')
+  local list={}
+  for i=1,n+1 do
+   if pda.coc_rankings_can_show(i)==true then
+    local name=get(function()return pda.coc_rankings_set_name(i)end)
+    local player=get(function()return pda.coc_rankings_show_border(i)end)==true
+    if player and type(name)=='string' then position=tonumber(name:match('^%s*(%d+)%.')) or position end
+    if i<=n and type(name)=='string' and name~='' then
+     list[#list+1]='{"slot":'..integer(i)..',"nameHex":'..bounded(name,512)..',"descriptionHex":'..bounded(get(function()return pda.coc_rankings_set_description(i)end),2048)..',"icon":'..id(get(function()return pda.coc_rankings_set_icon(i)end))..',"player":'..tostring(player)..'}'
+    end
+   end
+  end
+  return arr(list)
+ end)
+ return '{"elapsedSeconds":'..integer(elapsed)..',"visitedTotal":'..integer(total)..',"rankPoints":'..integer(get(function()return actor:character_rank()end))..',"rankPosition":'..integer(position)..',"reputationHex":'..bounded(rep,512)..',"achievements":'..(achievements or 'null')..',"ranking":'..(ranking or 'null')..'}'
+end
+local readers={guide=guide,taskboard=taskboard,radio=radio,tactical=function()return zonelink_tactical.capture()end,statistics=statistics}
 -- Slow-path diagnostics only; do not change the bridge freshness or authorization rules.
 local last_slow={}
 local function clock_ms()
@@ -124,7 +174,7 @@ function payload(actor,state,region,device)
  local started=clock_ms();local tactical_ok=pcall(function()zonelink_tactical.tick(now)end);report_slow('tactical_tick',started,now)
  if not tactical_ok then pcall(function()zonelink_tactical.reset()end);cache.tactical=nil end
  local refs={}
- for _,kind in ipairs({'guide','taskboard','radio','tactical'}) do
+ for _,kind in ipairs({'guide','taskboard','radio','tactical','statistics'}) do
   local ref=update(kind,now); refs[#refs+1]='"'..kind..'":'..(ref and '"'..ref..'"' or 'null')
  end
  return '{'..table.concat(refs,',')..'}'

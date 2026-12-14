@@ -33,7 +33,7 @@ function GuideImage({icon,registry}:{icon:string|null;registry:PortraitRegistry}
  return src&&failed!==src?<img className="guide-art" src={src} alt="" data-guide-icon={icon} loading="lazy" decoding="async" onError={()=>setFailed(src)}/>:null;
 }
 function initialEncoding():LegacyEncoding{try{return localStorage.getItem('zonelink.gameEncoding')==='windows-1251'?'windows-1251':'windows-1252';}catch{return 'windows-1252';}}
-export function ModulesPanel({kind,refId,session,active,locale,registry,commandToken}:{commandToken:string|null;kind:Exclude<ModuleKind,'tactical'>;refId:string|null;session:number;active:boolean;locale:Locale;registry:PortraitRegistry}){
+export function ModulesPanel({kind,refId,session,active,locale,registry,commandToken}:{commandToken:string|null;kind:Exclude<ModuleKind,'tactical'|'statistics'>;refId:string|null;session:number;active:boolean;locale:Locale;registry:PortraitRegistry}){
  const snapshot=useModule(kind,active?refId:null,session),[encoding,setEncoding]=useState<LegacyEncoding>(initialEncoding),[search,setSearch]=useState(''),[category,setCategory]=useState(''),[selected,setSelected]=useState('');
  const cmd=useCommands(active?commandToken:null,locale);
  const [boardCategory,setBoardCategory]=useState(initialBoardCategory);

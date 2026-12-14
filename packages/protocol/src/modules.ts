@@ -1,10 +1,11 @@
 import {validIcon} from './comms.ts';
-export const moduleKinds=['guide','taskboard','radio','tactical'] as const;
+import {isStatisticsDetail,type StatisticsDetail} from './statistics.ts';
+export const moduleKinds=['guide','taskboard','radio','tactical','statistics'] as const;
 export type ModuleKind=typeof moduleKinds[number];
-export type ModuleRefs=Record<Exclude<ModuleKind,'tactical'>,string|null>&{tactical?:string|null};
+export type ModuleRefs=Record<Exclude<ModuleKind,'tactical'|'statistics'>,string|null>&{tactical?:string|null;statistics?:string|null};
 export const validRef=(v:unknown):v is string=>typeof v==='string'&&/^[ab]-[A-Za-z0-9]{1,100}-[0-9]{1,16}$/.test(v);
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-export function isModuleRefs(v:unknown):v is ModuleRefs{return obj(v)&&Object.keys(v).every(k=>moduleKinds.includes(k as ModuleKind))&&moduleKinds.every(k=>(k==='tactical'&&v[k]===undefined)||v[k]===null||validRef(v[k]));}
+export function isModuleRefs(v:unknown):v is ModuleRefs{return obj(v)&&Object.keys(v).every(k=>moduleKinds.includes(k as ModuleKind))&&moduleKinds.every(k=>((k==='tactical'||k==='statistics')&&v[k]===undefined)||v[k]===null||validRef(v[k]));}
 const text=(v:unknown,cap:number)=>v===null||typeof v==='string'&&v.length<=cap*2&&/^(?:[a-f0-9]{2})*$/.test(v);
 const icon=(v:unknown)=>v===null||validIcon(v);
 const bool=(v:unknown)=>v===null||typeof v==='boolean';
@@ -27,8 +28,8 @@ function isTactical(d:Record<string,unknown>):boolean{
  const ids=new Set((tasks as TacticalTask[]).map(t=>t.id));if(ids.size!==tasks.length||(tasks as TacticalTask[]).filter(t=>t.selected).length>1)return false;
  return markers.every(m=>obj(m)&&typeof m.id==='number'&&Number.isInteger(m.id)&&m.id>=0&&m.id<65535&&typeof m.kind==='string'&&Object.hasOwn(allowedSpots,m.kind)&&typeof m.spot==='string'&&allowedSpots[m.kind as TacticalMarker['kind']].includes(m.spot)&&validIcon(m.level)&&Array.isArray(m.position)&&m.position.length===3&&m.position.every(p=>typeof p==='number'&&Number.isFinite(p)&&Math.abs(p)<1e8)&&text(m.hintHex,1024)&&(m.icon===undefined||icon(m.icon))&&((m.kind==='task'||m.kind==='guider')?typeof m.task==='string'&&ids.has(m.task):m.task===null));
 }
-export type ModuleSnapshot={schema:1;ref:string}&({kind:'guide';data:{entries:GuideEntry[]}}|{kind:'taskboard';data:TaskboardData}|{kind:'radio';data:RadioState}|{kind:'tactical';data:TacticalData});
-export const moduleLimit:Record<ModuleKind,number>={guide:4194304,taskboard:524288,radio:16384,tactical:4194304};
+export type ModuleSnapshot={schema:1;ref:string}&({kind:'guide';data:{entries:GuideEntry[]}}|{kind:'taskboard';data:TaskboardData}|{kind:'radio';data:RadioState}|{kind:'tactical';data:TacticalData}|{kind:'statistics';data:StatisticsDetail});
+export const moduleLimit:Record<ModuleKind,number>={guide:4194304,taskboard:524288,radio:16384,tactical:4194304,statistics:4194304};
 function isTaskboardCategories(v:unknown):boolean{
  if(v===undefined)return true;
  if(!Array.isArray(v)||v.length>256)return false;
@@ -38,6 +39,7 @@ function isTaskboardCategories(v:unknown):boolean{
 export function isModuleSnapshot(v:unknown):v is ModuleSnapshot{
  if(!obj(v)||v.schema!==1||!validRef(v.ref)||!obj(v.data))return false;const d=v.data;
  if(v.kind==='tactical')return isTactical(d);
+ if(v.kind==='statistics')return isStatisticsDetail(d);
  if(v.kind==='guide')return Array.isArray(d.entries)&&d.entries.length<=1024&&d.entries.every(e=>obj(e)&&validIcon(e.id)&&validIcon(e.category)&&text(e.titleHex,1024)&&text(e.bodyHex,65536)&&text(e.extraHex,65536)&&icon(e.icon));
  if(v.kind==='taskboard')return isTaskboardCategories(d.categories)&&Array.isArray(d.entries)&&d.entries.length<=256&&d.entries.every(e=>obj(e)&&validIcon(e.id)&&validIcon(e.category)&&typeof e.npc==='number'&&Number.isInteger(e.npc)&&e.npc>=0&&e.npc<=65535&&text(e.nameHex,1024)&&icon(e.portrait)&&bool(e.blocked)&&text(e.titleHex,2048)&&text(e.detailsHex,16384)&&text(e.descriptionHex,16384)&&icon(e.icon));
  if(v.kind==='radio')return ['radio','player','playing','shuffle','busy'].every(k=>bool(d[k]))&&['channel','radioVolume','playerVolume','loop','lengthMs','playlists'].every(k=>num(d[k]))&&text(d.playlistHex,1024)&&text(d.trackHex,2048);

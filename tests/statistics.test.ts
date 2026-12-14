@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {isStatisticsDetail,completionRatio} from '../packages/protocol/src/statistics.ts';
+import {isModuleRefs,isModuleSnapshot,parseModuleFrame} from '../packages/protocol/src/modules.ts';
+const detail={elapsedSeconds:1728000,visitedTotal:33,rankPoints:11837,rankPosition:407,reputationHex:'457863656c6c656e74',achievements:[{id:'tourist',nameHex:'546f7572697374',descriptionHex:null,hintHex:null,icon:'ui_inGame2_Tourist'}],ranking:[{slot:1,nameHex:'312e2054657374',descriptionHex:null,icon:null,player:false}]};
+const ref='a-table0x123-1';
+test('statistics detail preserves native values and optional providers',()=>{assert(isStatisticsDetail(detail));assert(isStatisticsDetail({...detail,rankPosition:null,achievements:null,ranking:null}));});
+test('statistics rejects invalid values, unsafe icon names and duplicate IDs',()=>{for(const d of [{...detail,rankPosition:0},{...detail,elapsedSeconds:-1},{...detail,rankPoints:1.5},{...detail,achievements:[{...detail.achievements[0],icon:'../bad'}]},{...detail,achievements:[detail.achievements[0],detail.achievements[0]]},{...detail,ranking:[detail.ranking[0],detail.ranking[0]]}])assert(!isStatisticsDetail(d));});
+test('statistics module reference is backward compatible',()=>{const old={guide:null,taskboard:null,radio:null};assert(isModuleRefs(old));assert(isModuleRefs({...old,statistics:ref}));assert(!isModuleRefs({...old,statistics:'../bad'}));});
+test('statistics snapshot requires matching reference and full frame',()=>{const v={schema:1,kind:'statistics',ref,data:detail},raw=JSON.stringify(v)+'\nEND:'+ref+'\n';assert(isModuleSnapshot(v));assert.deepEqual(parseModuleFrame(raw,'statistics',ref),v);assert.equal(parseModuleFrame(raw.slice(0,-1),'statistics',ref),null);});
+test('completion ratios preserve unknown denominators and clamp display',()=>{assert.equal(completionRatio(4,20),20);assert.equal(completionRatio(0,0),null);assert.equal(completionRatio(1,null),null);assert.equal(completionRatio(35,33),100);});
