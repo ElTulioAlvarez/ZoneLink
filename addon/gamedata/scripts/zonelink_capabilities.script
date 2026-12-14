@@ -1,0 +1,30 @@
+-- ORIGIN02 | Detect optional providers through X-Ray VFS and actual Lua APIs.
+-- No game actions; cache only installation-level capabilities.
+local board
+function installed(name)
+    local ok,value=pcall(function()
+        return getFS():exist('$game_scripts$',name..'.script')
+    end)
+    return ok and not not value
+end
+function reset()
+    board=nil
+end
+function taskboard()
+    if board~=nil then return board end
+    board=false
+    if not installed('pda_taskboard') then return board end
+    local ok,compatible=pcall(function()
+        local m=_G.pda_taskboard
+        if not m then return false end
+        for _,name in ipairs({'get_data','get_details','refresh_tasks','get_nearby_npcs','accept_task'}) do
+            if type(m[name])~='function' then return false end
+        end
+        return true
+    end)
+    board=ok and compatible==true
+    return board
+end
+function payload()
+    return '{"taskboard":'..tostring(taskboard())..'}'
+end

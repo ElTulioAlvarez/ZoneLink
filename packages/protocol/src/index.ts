@@ -5,13 +5,23 @@ import { isMirror, type Mirror } from './mirror.ts';
 import {isAtmosphericSignal,type AtmosphericSignal} from './signal.ts';
 export type Vec3 = [number, number, number];
 export type DeviceState = 'active' | 'no_actor' | 'dead' | 'no_pda' | 'uncharged' | 'device_error';
-export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; commsContext?: CommsContext|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null; command?: CommandState|null; signal?: AtmosphericSignal|null }
+export interface Capabilities { taskboard: boolean }
+export interface Telemetry { capabilities?: Capabilities; schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; commsContext?: CommsContext|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null; command?: CommandState|null; signal?: AtmosphericSignal|null }
 export interface Status { link: 'waiting'|'online'|'stale'; ageMs: number|null; telemetry: Telemetry|null }
 export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null; commandsEnabled?: boolean }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
 const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === 'number' && Number.isFinite(x));
 const numeric = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const int = (v: unknown, max: number) => numeric(v) && Number.isInteger(v) && v >= 0 && v <= max;
+export function isCapabilities(v: unknown): v is Capabilities {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const c=v as Record<string,unknown>;
+  return Object.keys(c).length===1 && typeof c.taskboard==='boolean';
+}
+// Legacy frames from v1.0.0 retain the original tab; no live frame is unknown.
+export function hasTaskboard(t: Telemetry|null|undefined): boolean {
+  return !!t && t.capabilities?.taskboard !== false;
+}
 export function isTelemetry(v: unknown): v is Telemetry {
   if (!v || typeof v !== 'object') return false;
   const t = v as Record<string, unknown>;
@@ -20,6 +30,10 @@ export function isTelemetry(v: unknown): v is Telemetry {
   if (t.signal != null && (t.state !== 'active' || !isAtmosphericSignal(t.signal))) return false;
   if (t.command != null && (t.state !== 'active' || !isCommandState(t.command))) return false;
   if (t.modules != null && (t.state !== 'active' || !isModuleRefs(t.modules))) return false;
+  if (t.capabilities !== undefined) {
+    if (!isCapabilities(t.capabilities)) return false;
+    if (!t.capabilities.taskboard && isModuleRefs(t.modules) && t.modules.taskboard !== null) return false;
+  }
   if (t.portrait != null && (t.state !== 'active' || !isActorPortrait(t.portrait))) return false;
   if (t.contacts != null && (t.state !== 'active' || !isContacts(t.contacts))) return false;
   if (t.commsContext != null && (t.state !== 'active' || !isCommsContext(t.commsContext))) return false;

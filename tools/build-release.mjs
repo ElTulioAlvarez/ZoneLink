@@ -7,7 +7,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const requireRoot=createRequire(join(root,'package.json'));
 const requireBridge=createRequire(join(root,'apps/bridge/package.json'));
 const requireWeb=createRequire(join(root,'apps/pda-web/package.json'));
-const scripts=['zonelink_data_link','zonelink_comms','zonelink_modules','zonelink_commands','zonelink_tactical','zonelink_spatial','zonelink_travel'];
+const scripts=['zonelink_capabilities','zonelink_data_link','zonelink_comms','zonelink_modules','zonelink_commands','zonelink_tactical','zonelink_spatial','zonelink_travel'];
 function run(exe,args,cwd=root,env=process.env){const r=spawnSync(exe,args,{cwd,env,stdio:'inherit',shell:false});if(r.error)throw r.error;if(r.status!==0)throw Error(`Failed: ${basename(exe)} (${r.status})`);}
 function main(){
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('RELEASE01 targets Windows x64');

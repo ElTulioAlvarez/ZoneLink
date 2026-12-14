@@ -175,7 +175,9 @@ function payload(actor,state,region,device)
  if not tactical_ok then pcall(function()zonelink_tactical.reset()end);cache.tactical=nil end
  local refs={}
  for _,kind in ipairs({'guide','taskboard','radio','tactical','statistics'}) do
-  local ref=update(kind,now); refs[#refs+1]='"'..kind..'":'..(ref and '"'..ref..'"' or 'null')
+  local ref
+  if kind~='taskboard' or zonelink_capabilities.taskboard() then ref=update(kind,now) else cache[kind]=nil end
+  refs[#refs+1]='"'..kind..'":'..(ref and '"'..ref..'"' or 'null')
  end
  return '{'..table.concat(refs,',')..'}'
 end

@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {isCommand,encodeCommand,type Result,type TravelQuote} from '../../../packages/protocol/src/commands.ts';
 import {readModule} from './modules.ts';
+import {hasTaskboard} from '../../../packages/protocol/src/index.ts';
 import {travelCandidate} from '../../../packages/map-engine/src/travel.ts';
 import type {Reader} from './reader.ts';
 export class CommandLink {
@@ -18,6 +19,7 @@ export class CommandLink {
   const now=performance.now();if(now-this.last<350||(input.action==='board.refresh'&&now-this.lastRefresh<3000)){return {status:429,result:'busy',...diagnose('RATE_LIMIT')};}
   const s=this.reader.status(),t=s.telemetry,session=this.reader.session;
   if(s.link!=='online'||s.ageMs===null||s.ageMs>600||t?.state!=='active'||!t.command||t.command.token!==input.token){return {status:409,result:'stale',...diagnose('TELEMETRY_OR_TOKEN_STALE')};}
+  if(input.action.startsWith('board.')&&!hasTaskboard(t))return {status:409,result:'rejected'};
   if(input.action==='board.accept'&&t.modules?.taskboard!==input.revision)return {status:409,result:'stale'};
   if((input.action==='task.select'||input.action.startsWith('waypoint.')||input.action.startsWith('travel.'))&&t.modules?.tactical!==input.revision){return {status:409,result:'stale',...diagnose('TACTICAL_REVISION_STALE')};}
   const id=randomBytes(16).toString('hex'),temp=join(this.dir,`zonelink-command-${id}.tmp`),target=join(this.dir,'zonelink-command.frame');

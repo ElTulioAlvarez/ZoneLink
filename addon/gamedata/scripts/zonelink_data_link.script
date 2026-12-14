@@ -1,6 +1,8 @@
 -- ZONE//LINK DATA LINK 0.0.2b DIAGNOSTICS | read-only game telemetry, local file IPC.
 local INTERVAL = 50 -- LIVE-LINK02: 20 Hz nominal telemetry
 local RETRY = 2000
+-- ORIGIN02: the core can run without optional ZoneLink provider scripts.
+local providers = {}
 local seq, last, interval, paths, failed = 0, nil, INTERVAL, nil, false
 
 -- Independent counters: never authorize telemetry based on diagnostics.
@@ -150,17 +152,25 @@ local function capture()
     local signal_ok,signal=pcall(signal_payload,state)
     if not signal_ok then signal="null" end
     local mirror = mirror_payload(actor,state,region,section)
-    local ok, contacts, messages = pcall(function() return zonelink_comms.payload(actor,state,region,section) end)
-    if not ok then contacts,messages="null","null" end
-    local history_ok,history=pcall(function() return zonelink_comms.history_context(state) end)
-    if not history_ok then history='null' end
-    local portrait_ok,portrait=pcall(function() return zonelink_comms.actor_portrait(actor,state) end)
-    if not portrait_ok then portrait="null" end
-    local command_ok,command=pcall(function() return zonelink_commands.payload(actor,state,region,section,seq) end)
-    if not command_ok then command="null"; pcall(function() zonelink_commands.reset() end) end
-    local modules_ok,modules=pcall(function() return zonelink_modules.payload(actor,state,region,section) end)
-    if not modules_ok then modules="null" end
+    local contacts,messages,history,portrait,command,modules='null','null','null','null','null','null'
+    if providers.comms then
+        local ok,c,m=pcall(function() return zonelink_comms.payload(actor,state,region,section) end)
+        if ok then contacts,messages=c,m end
+        local history_ok,h=pcall(function() return zonelink_comms.history_context(state) end)
+        if history_ok then history=h end
+        local portrait_ok,p=pcall(function() return zonelink_comms.actor_portrait(actor,state) end)
+        if portrait_ok then portrait=p end
+    end
+    if providers.commands then
+        local command_ok,c=pcall(function() return zonelink_commands.payload(actor,state,region,section,seq) end)
+        if command_ok then command=c else pcall(function() zonelink_commands.reset() end) end
+    end
+    if providers.modules then
+        local modules_ok,m=pcall(function() return zonelink_modules.payload(actor,state,region,section) end)
+        if modules_ok then modules=m end
+    end
     return '{"schema":1,"kind":"data_link","seq":' .. seq
+        .. ',"capabilities":' .. zonelink_capabilities.payload()
         .. ',"state":' .. json_id(state) .. ',"level":' .. region
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
@@ -267,10 +277,22 @@ function on_game_start()
         diag_clock_warned, diag_error_warned = false, false
         reset_mirror()
         reset_signal()
-        local comms_ok, comms_err = pcall(function() zonelink_comms.start() end)
-        if not comms_ok then report("COMMS_START_FAILED "..tostring(comms_err)) end
+        zonelink_capabilities.reset()
+        providers.comms=zonelink_capabilities.installed('zonelink_comms')
+        providers.modules=zonelink_capabilities.installed('zonelink_modules')
+        providers.commands=providers.modules and zonelink_capabilities.installed('zonelink_commands')
+        if providers.comms then
+            local comms_ok, comms_err = pcall(function() zonelink_comms.start() end)
+            if not comms_ok then report("COMMS_START_FAILED "..tostring(comms_err)) end
+        end
+        report('PROVIDERS comms='..tostring(providers.comms)..' modules='..tostring(providers.modules)..' commands='..tostring(providers.commands))
         RegisterScriptCallback("actor_on_update", update)
-        local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); reset_signal(); pcall(function() zonelink_comms.reset() end); pcall(function() zonelink_modules.reset() end); pcall(function() zonelink_commands.reset() end) end) end)
+        local registered = pcall(function() RegisterScriptCallback("on_game_load", function()
+            reset_mirror(); reset_signal(); zonelink_capabilities.reset()
+            if providers.comms then pcall(function() zonelink_comms.reset() end) end
+            if providers.modules then pcall(function() zonelink_modules.reset() end) end
+            if providers.commands then pcall(function() zonelink_commands.reset() end) end
+        end) end)
         if not registered then report("MIRROR_LOAD_CALLBACK_UNAVAILABLE") end
     end)
     report(ok and "CALLBACK_REGISTERED COMMAND_0.0.6-command01" or ("REGISTER_FAILED " .. tostring(err)))

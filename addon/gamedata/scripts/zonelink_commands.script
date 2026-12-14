@@ -7,11 +7,13 @@ local function log(msg) pcall(function()printf('[ZoneLink-Command] %s',msg)end) 
 local radio_actions={['radio.start']='action_radio_start',['radio.stop']='action_radio_stop',['radio.channel']='action_radio_ch',['radio.volume_up']='action_radio_v_up',['radio.volume_down']='action_radio_v_down',['player.start']='action_plyr_start',['player.stop']='action_plyr_stop',['player.next']='action_plyr_next',['player.previous']='action_plyr_previous',['player.playlist']='action_plyr_playlist',['player.loop']='action_plyr_loop',['player.shuffle']='action_plyr_shuffle',['player.volume_up']='action_plyr_v_up',['player.volume_down']='action_plyr_v_down'}
 local function valid_id(s) return #s<=128 and s~='.' and s~='..' and s:match('^[%w_.%-]+$') end
 local function redraw_board()
+ if not zonelink_capabilities.installed('ui_pda_taskboard_tab') then return end
  -- The native UI retains list indices. Clear it after a remote mutation.
  pcall(function() local ui=ui_pda_taskboard_tab.gui; if ui then ui.task_list:RemoveAll(); ui:DrawCategoryList() end end)
 end
 local function dispatch(actor,f)
  local action=f[6]
+ if action:match('^board%.') and not zonelink_capabilities.taskboard() then return 'rejected' end
  if action=='travel.quote' or action=='travel.execute' then
   -- The bridge already checks the client's current tactical revision.
   -- A new snapshot can be published between that check and the next Lua tick.
