@@ -4,6 +4,7 @@ import {CommandLink} from './commands.ts';
 import {portraitAssetName,portraitAssetPath} from './portrait-assets.ts';
 import {type ModuleKind} from '../../../packages/protocol/src/modules.ts';
 import {readModule} from './modules.ts';
+import {JournalStore,JournalError} from './journal.ts';
 import {historyPage} from './comms-history.ts';
 import {CommsSession,sourceKey} from './comms-session.ts';
 import http from 'node:http';
@@ -22,6 +23,7 @@ const dir=config.appData,lan=lanAddress(config.lanIP),host='127.0.0.1';
 const secrets=newSecrets(),dist=config.webRoot;
 const generatedPortraits=fileURLToPath(new URL('../../pda-web/public/maps/portraits/',import.meta.url));
 const reader=new Reader(dir);
+const journal=new JournalStore(resolve(dir,'zonelink-journal.json'));
 const commsSession=new CommsSession(dir,process.env.ZONELINK_COMMS_PYTHON,fileURLToPath(new URL('../../../tools/read_comms_save.py',import.meta.url)));
 const commands=new CommandLink(dir,reader,config.commands);
 const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz,commandsEnabled:commands.enabled});
@@ -50,6 +52,16 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
   const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>2048){res.writeHead(413).end();return;}chunks.push(b);}
   let input:unknown;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{res.writeHead(400).end();return;}
   const result=await commands.submit(input);res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({result:result.result,id:result.id,quote:result.quote,reason:result.reason}));return;
+ }
+ if(p==='/api/journal'){
+  if(req.method==='POST'){
+   if(!originAllowed(req,kind,lan)||req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(403).end();return;}
+   const chunks:Buffer[]=[];let size=0;for await(const chunk of req){const b=Buffer.from(chunk);size+=b.length;if(size>65536){res.writeHead(413).end();return;}chunks.push(b);}
+   let input:unknown;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{res.writeHead(400).end();return;}
+   try{const result=await journal.apply(input);res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));}catch(e){res.writeHead(e instanceof JournalError?e.status:503).end();}return;
+  }
+  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
+  try{const result=await journal.get();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(result));}catch{res.writeHead(503).end();}return;
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
  if(p==='/api/comms/history'){
