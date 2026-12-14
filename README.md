@@ -2,18 +2,18 @@
 
 ## External PDA Companion for S.T.A.L.K.E.R. G.A.M.M.A.
 
-**Public release: v1.0.0-rc.2**
+**Public release: v1.0.0 — Field Intelligence Edition**
 
 Developed by AntimatterMX.
 PRIMATE ENGINEERING DIVISION.
 
 ### Download
 
-ZoneLink RC2 is publicly available on GitHub Releases and ModDB. Both platforms distribute the same Windows installer: `ZoneLink-Setup-1.0.0-rc.2-x64.exe`.
-
-- [Official RC2 release, screenshots and installer](https://github.com/ElTulioAlvarez/ZoneLink/releases/tag/v1.0.0-rc.2)
+- [Latest stable Windows x64 installer](https://github.com/ElTulioAlvarez/ZoneLink/releases/latest)
 - [All releases](https://github.com/ElTulioAlvarez/ZoneLink/releases)
 - [Bug reports and feature requests](https://github.com/ElTulioAlvarez/ZoneLink/issues)
+
+Download `ZoneLink-Setup-1.0.0-x64.exe` from the release assets. The release also provides a SHA-256 checksum for integrity verification.
 
 ### Why ZoneLink exists
 
@@ -25,103 +25,93 @@ Evolution was insufficient. We compiled our own.
 
 ### Features
 
-- All eight original PDA tabs.
-- Real-time player position, orientation and PDA battery.
-- Interactive regional maps and global atlas.
+- All eight original PDA modules, plus a persistent personal expedition journal.
+- High-frequency player position, orientation and PDA battery telemetry (up to 20 Hz nominal; actual rate depends on the game).
+- Interactive regional maps, global atlas and supported underground maps.
+- Native points of interest, discovered stashes and region transitions.
 - Multi-resolution textures and touch navigation.
-- Dynamic faction intelligence and patrol markers.
-- Authorized stalker and mutant death markers.
-- Original portraits, news and encyclopedia artwork.
-- Bidirectional mission selection and Taskboard.
+- Dynamic faction intelligence and authorized local patrol and death markers.
+- Distinct primary and secondary mission markers, native Taskboard categories.
+- Bidirectional mission selection, custom waypoints and native travel integration.
+- Native communications history organized by in-game day, with search, filters and pagination.
+- Live communications notifications and unread counters.
+- Persistent notes with optional player coordinates, editable even while the game is closed.
+- Expanded player statistics, exploration progress and unlocked achievement details.
+- Original portraits, news and encyclopedia artwork where available.
 - Remote radio and music player controls.
-- Custom waypoints with native engine integration.
-- Local and cross-region navigation.
-- Native Fast Travel and Fair Fast Travel support.
 - Authenticated local network connections.
 - Desktop, laptop and mobile browser support.
 - English, Spanish, Russian, Ukrainian and Portuguese PDA UI.
-- Native Windows launcher.
-- Automated installation and local asset extraction.
+- Native Windows launcher and automated local asset extraction.
 
 ### Requirements
 
 - Windows x64.
 - S.T.A.L.K.E.R. Anomaly with GAMMA 0.9.5 RC3.
-- neXt-Ray engine (required).
-- Mod Organizer 2.
+- neXt-Ray engine (required; 0.2.2 used during development validation).
+- Mod Organizer 2 (portable GAMMA installation).
 - A modern web browser.
 
-Fair Fast Travel is optional.
-ZoneLink respects the active game's travel restrictions.
+Fair Fast Travel is optional. ZoneLink respects the active game's travel restrictions.
 
-No separate Node.js, Python, .NET or development tools
-are required by the distributed application.
+The installer includes its required Node.js, Python, LZOkay, Pillow and .NET runtimes. No separate development tools are required by the player.
 
 ### Architecture
 
+```text
 Lua / X-Ray Engine
     -> Double-buffered IPC
     -> Node.js Bridge
     -> HTTP / WebSocket
     -> React PDA
+```
 
 Native launcher: C# / .NET / Windows Forms.
 Installer: Inno Setup.
-Asset extraction: Python / Pillow.
+Local asset extraction: Python / Pillow.
+Read-only save history decoding: Python / LZOkay.
 
 ### Installation
 
-The standalone installer deploys ZoneLink, extracts
-game assets locally and installs the MO2 addon:
+1. Close GAMMA, MO2 and all running ZoneLink processes.
+2. If updating from RC2 or a development build, back up the existing ZoneLink addon outside MO2's `mods` folder. Use a fresh application directory; in-place upgrades are not supported.
+3. Run the Windows x64 installer.
+4. Select the Anomaly game root (containing `appdata`, `db`, `bin` and `tools`).
+5. Select the GAMMA MO2 root (containing `ModOrganizer.exe`, `mods` and `profiles`).
+6. Select an existing MO2 profile and confirm that GAMMA 0.9.5 and neXt-Ray are installed.
+7. Complete installation and allow local resource extraction and addon deployment to finish.
+8. Open MO2 with the selected profile and verify that `ZoneLink - AntimatterMX` is enabled. Launch GAMMA using neXt-Ray and load a save.
+9. Start the service in the ZoneLink launcher. For another device, enable LAN access, select a trusted private network adapter and enter the displayed session code in the browser.
 
-ZoneLink - AntimatterMX
+ZoneLink does not install GAMMA or neXt-Ray. Uninstalling the application deliberately leaves the external MO2 addon and profile backup intact; disable and remove the addon manually in MO2 if desired.
 
-1. Close GAMMA, MO2 and any running ZoneLink processes.
-2. Run the Windows x64 installer.
-3. Select the Anomaly game root (for example, `E:\GAMMA\Anomaly`).
-4. Select the GAMMA MO2 root containing `ModOrganizer.exe`, `mods` and `profiles` (for example, `E:\GAMMA`).
-5. Select your existing MO2 profile inside the profiles directory.
-6. Check the required confirmation that GAMMA 0.9.5 and neXt-Ray are already installed. ZoneLink does not install these dependencies.
-7. Complete installation in a fresh application directory and wait for local asset extraction and addon deployment.
-8. Open MO2 with the selected profile, verify the ZoneLink addon is enabled, launch GAMMA using neXt-Ray and load a save. Open the ZoneLink launcher and start its service.
-9. For external devices, enable LAN access, select a trusted private network adapter, open the displayed URL in a browser and enter the session code when prompted.
+Installer log: `logs/install.log` under the installed application directory. Personal notes are stored in `appdata/zonelink-journal.json` and are independent of individual saves. Back up this file if you want to preserve your journal.
 
-RC2 does not support in-place upgrades. Back up previous ZoneLink addons and disable old development addons before installing. Uninstalling the application deliberately leaves the MO2 addon and profile backup in place; remove the addon manually in MO2 if desired.
+### Network security and accessibility
 
-Installer log: `logs/install.log` under the installed application directory. No separate native client application is required on the viewing device.
+LAN access is intended for trusted private networks. Remote connections require session-code authentication. HTTP traffic is not encrypted. Do not expose the bridge directly to the internet.
 
-### Network security
+Optional audiovisual effects can be disabled using the terminal controls. Reduced-motion preferences are supported.
 
-Remote access is intended for trusted private networks.
-LAN connections use session-code authentication.
-HTTP traffic is not encrypted.
-Do not expose the bridge directly to the internet.
+### Compatibility and known limitations
 
-### Credits
+Development and installation testing targeted GAMMA 0.9.5 RC3 with neXt-Ray on Windows x64. Standalone Anomaly, alternative engines and other modpacks are not validated for this release.
 
-Thanks to GSC Game World, the Anomaly and GAMMA teams,
-the neXt-Ray developers, Catspaw and the modding
-community whose work made this project possible.
+Some underground maps lack usable source textures. Map calibration and suggested routes remain advisory. Native ranking data may be unavailable. Live dialogues that do not trigger the engine's news callback are recovered when the save is updated. The history parser supports the validated version of the SCOP save format and does not modify saved games.
 
-See CREDITS.md for acknowledgements.
+For bug reports, include ZoneLink, GAMMA, engine and Windows versions, reproduction steps and relevant logs or screenshots. Do not share session authentication codes, private saves or private journal contents.
 
-ZoneLink is an independent community project.
-Original game assets are extracted locally and are
-not distributed with this repository.
+### License and credits
 
-### Release status
+The original ZoneLink code is licensed under the [MIT License](LICENSE.md). Third-party software and game assets remain subject to their respective licenses and ownership. Original game resources are extracted locally from the player's installation, not distributed with this repository or installer.
 
-RC2 is the first public Release Candidate, published on December 5, 2026 (Mexico local time; December 6 UTC on GitHub). Initial installation and gameplay validation have been completed. Extended field testing and community feedback collection continue.
+Thanks to GSC Game World, the Anomaly and GAMMA teams, neXt-Ray developers, Catspaw and the modding community. See [CREDITS.md](CREDITS.md) for acknowledgements.
 
-**Validated target:** GAMMA 0.9.5 RC3 with neXt-Ray on Windows x64. Standalone Anomaly support is planned, not available in RC2. Other GAMMA versions, GOG distributions, alternative engines and other modpacks have not been validated.
-
-Current limitations include unavailable or candidate-calibrated maps, advisory bearings rather than verified routes, and up to 16 live messages from the current session (no imported dialogue or prior message history).
-
-When reporting a problem, include ZoneLink, GAMMA and engine versions, Windows version, reproduction steps and relevant logs or screenshots. Do not share session authentication codes or private information.
+ZoneLink is an independent community project. No endorsement is implied.
 
 ### Engineering documentation
 
-The milestone Markdown files in the repository root preserve historical development notes, build procedures, experiments and the validation scope at each milestone. They are not current end-user installation instructions. CARTOGRAPHER, PATHFINDER, WAYPOINT and RELEASE01–RC2 documents record the evolution of the implementation. Use this README and the public release notes for current requirements and installation.
+The milestone Markdown files in the repository root preserve historical development notes and validation scope. They are not current end-user installation instructions. Use this README and the public release notes for current requirements and installation.
 
 ### Support development
 
