@@ -92,6 +92,36 @@ local function mirror_payload(actor,state,region,device)
     return mirror_cache or 'null'
 end
 
+-- SIGNAL01 BEGIN: observe existing AtmosFear managers; never initialize or mutate them.
+local signal_last, signal_cache
+local function reset_signal() signal_last, signal_cache = nil, nil end
+local function event_phase(provider, instance)
+    local ok, phase = pcall(function()
+        local mgr = provider()[instance]
+        if not mgr or type(mgr.started) ~= 'boolean' then return 'unknown' end
+        if not mgr.started then return 'idle' end
+        -- An event may be scheduled/started before its visual weather begins.
+        -- Treat a negative native elapsed time as the warning phase.
+        local time_ok, elapsed = pcall(function()
+            return game.get_game_time():diffSec(mgr.inited_time)
+        end)
+        if time_ok and type(elapsed) == 'number' and elapsed < 0 then return 'warning' end
+        return 'active'
+    end)
+    return ok and phase or 'unknown'
+end
+local function signal_payload(state)
+    if state ~= 'active' then reset_signal(); return 'null' end
+    local now = time_global()
+    if signal_cache and signal_last and now >= signal_last and now-signal_last < 250 then return signal_cache end
+    local emission = event_phase(function() return surge_manager end, 'SurgeManager')
+    local psi = event_phase(function() return psi_storm_manager end, 'PsiStormManager')
+    signal_cache = '{"emission":"'..emission..'","psiStorm":"'..psi..'"}'
+    signal_last = now
+    return signal_cache
+end
+-- SIGNAL01 END
+
 local function capture()
     local actor = db.actor
     local state, section, charge, charged = "no_actor", nil, "null", false
@@ -117,6 +147,8 @@ local function capture()
             end
         end
     end
+    local signal_ok,signal=pcall(signal_payload,state)
+    if not signal_ok then signal="null" end
     local mirror = mirror_payload(actor,state,region,section)
     local ok, contacts, messages = pcall(function() return zonelink_comms.payload(actor,state,region,section) end)
     if not ok then contacts,messages="null","null" end
@@ -133,7 +165,7 @@ local function capture()
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
         .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
-        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"commsContext":' .. history .. ',"portrait":' .. portrait .. ',"modules":' .. modules .. ' ,"command":' .. command .. '}'
+        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"commsContext":' .. history .. ',"portrait":' .. portrait .. ',"modules":' .. modules .. ' ,"command":' .. command .. ',"signal":' .. signal .. '}'
 end
 
 local function publish()
@@ -234,10 +266,11 @@ function on_game_start()
         diag_wall, diag_engine, diag_callbacks, diag_published = nil, nil, 0, 0
         diag_clock_warned, diag_error_warned = false, false
         reset_mirror()
+        reset_signal()
         local comms_ok, comms_err = pcall(function() zonelink_comms.start() end)
         if not comms_ok then report("COMMS_START_FAILED "..tostring(comms_err)) end
         RegisterScriptCallback("actor_on_update", update)
-        local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); pcall(function() zonelink_comms.reset() end); pcall(function() zonelink_modules.reset() end); pcall(function() zonelink_commands.reset() end) end) end)
+        local registered = pcall(function() RegisterScriptCallback("on_game_load", function() reset_mirror(); reset_signal(); pcall(function() zonelink_comms.reset() end); pcall(function() zonelink_modules.reset() end); pcall(function() zonelink_commands.reset() end) end) end)
         if not registered then report("MIRROR_LOAD_CALLBACK_UNAVAILABLE") end
     end)
     report(ok and "CALLBACK_REGISTERED COMMAND_0.0.6-command01" or ("REGISTER_FAILED " .. tostring(err)))

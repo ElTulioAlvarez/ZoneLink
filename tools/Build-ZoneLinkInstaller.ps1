@@ -33,7 +33,7 @@ $Payload = Join-Path $Work 'payload'
 try {
     New-Item -ItemType Directory -Path $Payload -Force | Out-Null
     # Copy only allowlisted product components. Never copy data, config, backups, logs or the old runtime.
-    foreach ($Name in @('ZoneLink.exe','start.mjs','Start-ZoneLink.cmd','bridge','web','addon','CREDITS.md')) {
+    foreach ($Name in @('ZoneLink.exe','start.mjs','Start-ZoneLink.cmd','bridge','web','addon','CREDITS.md','licenses')) {
         $Src = Join-Path $Portable $Name
         if (!(Test-Path -LiteralPath $Src)) { throw "Missing portable component: $Name" }
         Copy-Item -LiteralPath $Src -Destination $Payload -Recurse
@@ -94,12 +94,22 @@ try {
     $Wheel = @(Get-ChildItem -LiteralPath $WheelDir -Filter '*.whl' -File)
     if ($Wheel.Count -ne 1) { throw 'Expected exactly one Pillow wheel.' }
     $WheelPath = $Wheel[0].FullName
+    # Pin the standard Windows x64 stable-ABI wheel; no host-specific venv is shipped.
+    $LzoDir = Join-Path $Work 'lzo-wheel'
+    New-Item -ItemType Directory -Path $LzoDir | Out-Null
+    Run-Native $Python @('-m','pip','download','--index-url','https://pypi.org/simple','--only-binary=:all:','--no-deps','--platform','win_amd64','--implementation','cp','--python-version',$PyVersion,'--abi','abi3','--dest',$LzoDir,'lzokay==2.1.0')
+    $LzoWheel = @(Get-ChildItem -LiteralPath $LzoDir -Filter '*.whl' -File)
+    if ($LzoWheel.Count -ne 1 -or $LzoWheel[0].Name -ne 'lzokay-2.1.0-cp310-abi3-win_amd64.whl') { throw 'Unexpected LZOkay wheel.' }
+    $LzoPath = $LzoWheel[0].FullName
+    $LzoHash = (Get-FileHash -LiteralPath $LzoPath -Algorithm SHA256).Hash
+    if ($LzoHash -ne '928f33f3ff238f9326006a418100a32394847edfb664442e433025f919c4e2f7') { throw 'LZOkay wheel hash mismatch.' }
     $Site = Join-Path $PyDest 'Lib\site-packages'
     New-Item -ItemType Directory -Path $Site -Force | Out-Null
     Run-Native $Python @('-m','zipfile','-e',$WheelPath,$Site)
+    Run-Native $Python @('-m','zipfile','-e',$LzoPath,$Site)
     $Pth = @(Get-ChildItem -LiteralPath $PyDest -Filter '*._pth' -File)
     if ($Pth.Count -ne 1) { throw 'Unexpected embeddable Python layout.' }
-    [IO.File]::AppendAllText($Pth[0].FullName,"`r`nLib\site-packages`r`n..\..\tools\extractor`r`n..\..\tools\installer`r`n",[Text.Encoding]::ASCII)
+    [IO.File]::AppendAllText($Pth[0].FullName,"`r`nLib\site-packages`r`n..\..\tools\extractor`r`n..\..\tools\installer`r`n..\..\tools\comms`r`n",[Text.Encoding]::ASCII)
     if (!(Test-Path -LiteralPath (Join-Path $PyDest 'LICENSE.txt'))) { throw 'Python license missing.' }
     $Extractor = Join-Path $Payload 'tools\extractor'
     $Installer = Join-Path $Payload 'tools\installer'
@@ -108,17 +118,31 @@ try {
         Copy-Item -LiteralPath (Join-Path $Root "tools\$Name") -Destination $Extractor
     }
     Copy-Item -LiteralPath (Join-Path $Root 'packaging\installer\install_assets.py') -Destination $Installer
-    Run-Native $Embedded @('-X','utf8','-c',"import PIL,prepare_atlas,prepare_portraits,prepare_mobile_maps; from PIL import Image,features; assert features.check('webp'); assert '.dds' in Image.registered_extensions(); print(PIL.__version__)")
+    $Comms = Join-Path $Payload 'tools\comms'
+    New-Item -ItemType Directory -Path $Comms | Out-Null
+    foreach ($Name in @('parse_comms_archive.py','comms_save_probe.py','read_comms_save.py')) {
+        Copy-Item -LiteralPath (Join-Path $Root "tools\$Name") -Destination $Comms
+    }
+    # Exercise the actual shipped CPython, not the build-host Python.
+    Run-Native $Embedded @('-X','utf8','-B','-c',"import PIL,lzokay,read_comms_save,prepare_atlas,prepare_portraits,prepare_mobile_maps; from PIL import Image,features; assert features.check('webp'); assert '.dds' in Image.registered_extensions(); b=b'ZoneLink'*100; assert lzokay.decompress(lzokay.compress(b),len(b))==b; print(PIL.__version__)")
+    Run-Native $Embedded @('-X','utf8','-B',(Join-Path $Comms 'comms_save_probe.py'),'--self-test')
+    Run-Native $Embedded @('-X','utf8','-B',(Join-Path $Comms 'parse_comms_archive.py'),'--self-test')
+    Run-Native $Embedded @('-X','utf8','-B',(Join-Path $Comms 'read_comms_save.py'),'--help')
+    # Copy launcher notices collected by the release orchestrator, if supplied.
+    # Wheel license metadata remains intact in Lib/site-packages.
+    foreach ($File in @(Get-ChildItem -LiteralPath $Payload -Recurse -File -Force)) {
+        if ($File.Extension -in @('.scop','.sav','.frame','.db0','.dds','.log') -or $File.Name -eq 'zonelink-journal.json') { throw "Unexpected private/game file: $($File.FullName)" }
+    }
     Run-Native (Join-Path $NodeDest 'node.exe') @('--check',(Join-Path $Payload 'bridge\apps\bridge\src\index.js'))
-    $BuildInfo = [ordered]@{version='1.0.0-rc.2';node=$Info.version;python=$PyVersion;pillow=$PillowVersion;nodeZipSha256=(Get-FileHash -LiteralPath $NodeZip).Hash;pythonZipSha256=(Get-FileHash -LiteralPath $PythonZip).Hash;pillowWheelSha256=(Get-FileHash -LiteralPath $WheelPath).Hash;assetsIncluded=$false;redistributable=$false;addonHashes=$AddonHashes;launcherSha256=(Get-FileHash -LiteralPath (Join-Path $Payload 'ZoneLink.exe') -Algorithm SHA256).Hash}
+    $BuildInfo = [ordered]@{version='1.0.0';lzokay='2.1.0';lzokayWheelSha256=$LzoHash;node=$Info.version;python=$PyVersion;pillow=$PillowVersion;nodeZipSha256=(Get-FileHash -LiteralPath $NodeZip).Hash;pythonZipSha256=(Get-FileHash -LiteralPath $PythonZip).Hash;pillowWheelSha256=(Get-FileHash -LiteralPath $WheelPath).Hash;assetsIncluded=$false;redistributable=$false;addonHashes=$AddonHashes;launcherSha256=(Get-FileHash -LiteralPath (Join-Path $Payload 'ZoneLink.exe') -Algorithm SHA256).Hash}
     [IO.File]::WriteAllText((Join-Path $Payload 'BUILD-INFO.json'),($BuildInfo | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     New-Item -ItemType Directory -Path $Output | Out-Null
     Run-Native $ISCC @("/DPayloadDir=$Payload","/DReleaseOutput=$Output",(Join-Path $Root 'packaging\installer\ZoneLink.iss'))
-    $Exe = Join-Path $Output 'ZoneLink-Setup-1.0.0-rc.2-x64.exe'
+    $Exe = Join-Path $Output 'ZoneLink-Setup-1.0.0-x64.exe'
     if (!(Test-Path -LiteralPath $Exe -PathType Leaf)) { throw 'Installer not generated.' }
     Get-FileHash -LiteralPath $Exe
     Write-Host "[OK] $Exe" -ForegroundColor Green
-    Write-Host '[RC ONLY] Complete attribution/license audit and clean Windows testing before publishing.' -ForegroundColor Yellow
+    Write-Host '[VALIDATION BUILD] Complete license audit and clean Windows testing before publishing.' -ForegroundColor Yellow
 } finally {
     if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force }
 }

@@ -1,4 +1,4 @@
-; ZoneLink RC2 installer. Build via tools/Build-ZoneLinkInstaller.ps1.
+; ZoneLink 1.0 installer. Build via tools/Build-ZoneLinkInstaller.ps1.
 #ifndef PayloadDir
   #error PayloadDir must point to the clean staging directory
 #endif
@@ -8,7 +8,7 @@
 [Setup]
 AppId=ZoneLink.AntimatterMX
 AppName=ZONE//LINK
-AppVersion=1.0.0-rc.2
+AppVersion=1.0.0
 AppPublisher=AntimatterMX - Orangutans Engineering Division
 DefaultDirName={localappdata}\ZoneLink
 DefaultGroupName=ZoneLink
@@ -22,7 +22,7 @@ WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#ReleaseOutput}
-OutputBaseFilename=ZoneLink-Setup-1.0.0-rc.2-x64
+OutputBaseFilename=ZoneLink-Setup-1.0.0-x64
 SetupIconFile={#PayloadDir}\ZoneLink.ico
 UninstallDisplayIcon={app}\ZoneLink.exe
 CloseApplications=no
@@ -73,7 +73,7 @@ begin
   ProfilePage.Add(T('Profile folder:','Carpeta del perfil:'));
   OptionsPage := CreateInputOptionPage(ProfilePage.ID,T('Compatibility and control','Compatibilidad y control'),
     T('Confirm your setup','Confirma tu configuracion'),
-    T('LAN access is configured in the launcher after setup.','Configura el acceso LAN en el launcher despues de instalar.'), False, False);
+    T('Configure LAN access in the launcher after setup. Optional audiovisual effects can be disabled in the terminal.','Configura el acceso LAN en el launcher. Los efectos audiovisuales opcionales se pueden desactivar en el terminal.'), False, False);
   OptionsPage.Add(T('I have GAMMA 0.9.5 with neXt-Ray installed (required).','Tengo GAMMA 0.9.5 con neXt-Ray instalado (obligatorio).'));
   OptionsPage.Add(T('Enable bidirectional commands.','Habilitar comandos bidireccionales.'));
   OptionsPage.Values[0] := False;
@@ -138,8 +138,8 @@ begin
     Result := T('Confirm GAMMA and neXt-Ray on the compatibility page.','Confirma GAMMA y neXt-Ray en la pagina de compatibilidad.'); Exit;
   end;
   if not EmptyOrMissing(A) then
-    Result := T('Choose a fresh application directory. This RC does not upgrade existing installs.',
-      'Elige un directorio nuevo. Este RC no actualiza instalaciones existentes.');
+    Result := T('Choose a fresh application directory. This release requires a fresh installation.',
+      'Elige un directorio nuevo. Esta version requiere una instalacion nueva.');
   if DirExists(M+'\mods\ZoneLink - AntimatterMX') then
     Result := T('An existing ZoneLink addon was found. Back it up outside mods before continuing.',
       'Ya existe el addon ZoneLink. Respalda su carpeta fuera de mods antes de continuar.');
@@ -179,6 +179,6 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  Result := MsgBox(T('Close ZoneLink and GAMMA first. The MO2 addon and profile backup are NOT removed automatically in this RC. Disable and remove the addon in MO2 if desired. Continue?',
-    'Cierra ZoneLink y GAMMA. Este RC NO elimina automaticamente el addon ni el respaldo del perfil de MO2. Desactiva y elimina el addon en MO2 si lo deseas. Continuar?'),mbConfirmation,MB_YESNO)=IDYES;
+  Result := MsgBox(T('Close ZoneLink and GAMMA first. The MO2 addon and profile backup are NOT removed automatically in this release. Disable and remove the addon in MO2 if desired. Continue?',
+    'Cierra ZoneLink y GAMMA. Esta version NO elimina automaticamente el addon ni el respaldo del perfil de MO2. Desactiva y elimina el addon en MO2 si lo deseas. Continuar?'),mbConfirmation,MB_YESNO)=IDYES;
 end;

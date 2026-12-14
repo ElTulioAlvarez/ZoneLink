@@ -1,0 +1,12 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {isAtmosphericSignal,signalMode,startsRecovery} from '../packages/protocol/src/signal.ts';
+import {parseFrame} from '../packages/protocol/src/index.ts';
+const clear={emission:'idle',psiStorm:'idle'} as const;
+const active={schema:1,kind:'data_link',seq:1,state:'active',level:'l05_bar',pda:'device_pda_1',charge:.5,charged:true,hour:12,minute:0,position:[0,0,0],direction:[1,0,0]};
+const frame=(x:object)=>JSON.stringify(x)+'\nEND:1\n';
+test('signal accepts native phases and rejects malformed fields',()=>{assert(isAtmosphericSignal(clear));assert(isAtmosphericSignal({emission:'unknown',psiStorm:'warning'}));for(const x of [null,[],{}, {...clear,psiStorm:true},{...clear,emission:'fake'},{...clear,extra:1}])assert(!isAtmosphericSignal(x));});
+test('signal prioritizes active events over warnings',()=>{assert.equal(signalMode(clear),'clear');assert.equal(signalMode({emission:'warning',psiStorm:'active'}),'psi');assert.equal(signalMode({emission:'active',psiStorm:'active'}),'mixed');assert.equal(signalMode({emission:'warning',psiStorm:'idle'}),'emission-warning');assert.equal(signalMode({emission:'idle',psiStorm:'warning'}),'psi-warning');});
+test('unknown is not represented as clear or active',()=>{assert.equal(signalMode(null),'unknown');assert.equal(signalMode({emission:'unknown',psiStorm:'idle'}),'unknown');assert.equal(signalMode({emission:'unknown',psiStorm:'active'}),'psi');});
+test('recovery only follows an observed end in the same timeline',()=>{assert(startsRecovery('emission','clear',true));assert(startsRecovery('psi','clear',true));assert(!startsRecovery('emission','unknown',true));assert(!startsRecovery('emission','clear',false));assert(!startsRecovery('emission-warning','clear',true));});
+test('signal is backward compatible and restricted to active telemetry',()=>{assert(parseFrame(frame(active)));assert(parseFrame(frame({...active,signal:clear})));assert(!parseFrame(frame({...active,signal:{emission:'idle',psiStorm:123}})));const restricted={...active,state:'no_pda',pda:null,charge:null,charged:false,level:null,hour:null,minute:null,position:null,direction:null};assert(parseFrame(frame({...restricted,signal:null})));assert(!parseFrame(frame({...restricted,signal:clear})));});

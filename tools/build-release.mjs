@@ -47,7 +47,16 @@ function main(){
   for(const name of scripts)cpSync(join(root,'addon/gamedata/scripts',name+'.script'),join(addon,name+'.script'));
   for(const name of ['start.mjs','Start-ZoneLink.cmd'])cpSync(join(root,'packaging',name),join(stage,name));
   cpSync(join(root,'CREDITS.md'),join(stage,'CREDITS.md'));
-  writeFileSync(join(stage,'BUILD-INFO.json'),JSON.stringify({version:'1.0.0-release01',node:version,ws:JSON.parse(readFileSync(join(wsDest,'package.json'),'utf8')).version,redistributable:false,assetsIncluded:false},null,2)+'\n');
+  const notices=join(stage,'licenses');mkdirSync(notices);
+  // Keep notices for the bundled frontend packages as well as runtime licenses.
+  const reactDomRequire=createRequire(requireWeb.resolve('react-dom/package.json'));
+  for(const [name,req] of [['react',requireWeb],['react-dom',requireWeb],['scheduler',reactDomRequire]]){
+    const src=join(dirname(req.resolve(name+'/package.json')),'LICENSE');
+    if(!existsSync(src))throw Error('Missing frontend license: '+name);
+    cpSync(src,join(notices,name+'-LICENSE.txt'));
+  }
+  for(const name of ['LICENSE','LICENSE.md','LICENSE.txt'])if(existsSync(join(root,name)))cpSync(join(root,name),join(notices,'ZoneLink-'+name));
+  writeFileSync(join(stage,'BUILD-INFO.json'),JSON.stringify({version:'1.0.0',node:version,ws:JSON.parse(readFileSync(join(wsDest,'package.json'),'utf8')).version,redistributable:false,assetsIncluded:false},null,2)+'\n');
   run(join(nodeDest,'node.exe'),['--check',join(bridge,'apps/bridge/src/index.js')],stage,{...process.env,NODE_OPTIONS:'',NODE_PATH:''});
   renameSync(stage,output);console.log('[OK] Portable lab package: '+output);console.log('[OK] No generated game assets included.');
  }catch(e){rmSync(stage,{recursive:true,force:true});throw e;}

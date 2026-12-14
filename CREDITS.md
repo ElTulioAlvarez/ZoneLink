@@ -11,7 +11,7 @@ ZoneLink v1.0.0-rc.2 is publicly available on GitHub Releases and ModDB. These a
 - neXt-Ray contributors — engine interfaces used by the validated build.
 - Catspaw and contributors — Personal Adjustable Waypoint, Milspec PDA and Fair Fast Travel integration.
 - Authors of Kill Tracker, map, portrait, UI and other active mods — data and graphics read locally from the player's installation. Exact component names and versions still require verification against the selected GAMMA profile.
-- Node.js, ws, React, Vite, TypeScript, Python and Pillow contributors — development/runtime tools.
+- Node.js, ws, React, Vite, TypeScript, .NET, Python, Pillow and LZOkay contributors — development/runtime tools.
 
 The public ModDB listing also acknowledges AntimatterMX, Catspaw, Ishmaeel, Ozicom23, themrdemonized / Demonized, Grok / Grokitach and Bazingarrey. This list does not assign ownership of specific components without verification.
 

@@ -24,7 +24,10 @@ const secrets=newSecrets(),dist=config.webRoot;
 const generatedPortraits=fileURLToPath(new URL('../../pda-web/public/maps/portraits/',import.meta.url));
 const reader=new Reader(dir);
 const journal=new JournalStore(resolve(dir,'zonelink-journal.json'));
-const commsSession=new CommsSession(dir,process.env.ZONELINK_COMMS_PYTHON,fileURLToPath(new URL('../../../tools/read_comms_save.py',import.meta.url)));
+// Installed runtime paths come from the validated application config, not the developer's environment.
+const commsPython=config.dataRoot?resolve(config.dataRoot,'../runtime/python/python.exe'):process.env.ZONELINK_COMMS_PYTHON;
+const commsWorker=config.dataRoot?resolve(config.dataRoot,'../tools/comms/read_comms_save.py'):fileURLToPath(new URL('../../../tools/read_comms_save.py',import.meta.url));
+const commsSession=new CommsSession(dir,commsPython,commsWorker);
 const commands=new CommandLink(dir,reader,config.commands);
 const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz,commandsEnabled:commands.enabled});
 const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};

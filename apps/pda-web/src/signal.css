@@ -1,0 +1,8 @@
+/* Visual-only interference. Never disable controls, hide the link status, or drop frames. */
+.zl-signal-controls{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%;font-size:10px}
+.zl-signal-state{color:#a5b08c;overflow-wrap:anywhere}
+.zl-signal-state[data-mode=emission-warning],.zl-signal-state[data-mode=psi-warning],.zl-signal-state[data-mode=recovery]{color:#e0ad6f}
+.zl-signal-state[data-mode=emission],.zl-signal-state[data-mode=mixed]{color:#e3b480;border-left:2px solid #c79156;padding-left:6px}
+.zl-signal-state[data-mode=psi]{color:#bac4e0;border-left:2px solid #8f9dc9;padding-left:6px}
+.zl-signal-toggle{font:inherit;padding:3px 5px;white-space:normal}
+/* All atmospheric rendering is managed by SIGNAL01-HF2 in signal-chaos.css. */

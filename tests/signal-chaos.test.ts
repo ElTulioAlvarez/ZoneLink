@@ -1,0 +1,5 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {chaosActive,scrambledIndices,scrambledTabs} from '../apps/pda-web/src/signal-chaos.ts';
+test('chaos is restricted to active storms and enabled effects, never journal',()=>{for(const m of ['emission','psi','mixed'] as const)assert(chaosActive(m,true,false));for(const m of ['unknown','clear','emission-warning','psi-warning','recovery'] as const)assert(!chaosActive(m,true,false));assert(!chaosActive('emission',false,false));assert(!chaosActive('psi',true,true));});
+test('shuffle returns only existing unique tab indices and displaces identity',()=>{for(const r of [()=>0,()=>.99,()=>.5]){const a=scrambledIndices(9,r);assert.deepEqual([...a].sort((a,b)=>a-b),[0,1,2,3,4,5,6,7,8]);assert(a.some((n,i)=>n!==i));}});
+test('reordering preserves keys and fails closed on invalid permutations',()=>{const tabs=['map','journal','messages'] as const;assert.deepEqual(scrambledTabs(tabs,[2,0,1]),['messages','map','journal']);for(const order of [[],[0,0,1],[0,1,3],[0,1,.5]])assert.equal(scrambledTabs(tabs,order),tabs);});
