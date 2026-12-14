@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {trackedSave,CommsSession} from '../apps/bridge/src/comms-session.ts';
+import {historyPage} from '../apps/bridge/src/comms-history.ts';
+import {isMessages,isCommsContext} from '../packages/protocol/src/comms.ts';
+import type {CommsContext,News} from '../packages/protocol/src/comms.ts';
+import type {HistoryArchive} from '../packages/protocol/src/comms-history.ts';
+import {resolve} from 'node:path';
+const hex=(s:string)=>Buffer.from(s).toString('hex');
+const context=(changes:Partial<CommsContext>={}):CommsContext=>({timeline:'boot-1',revision:0,saveNameHex:hex('actual save.scop'),savedThrough:0,day:'2018-11-15',...changes});
+const news=(id:number):News=>({id,timeHex:'',captionHex:'41',bodyHex:'42',truncated:false,receivedDay:'2018-11-15',receivedTime:'18:00:00'});
+test('tracks only a basename under savedgames',()=>{assert.equal(trackedSave('/game/appdata',hex('actual save.scop')),resolve('/game/appdata/savedgames/actual save.scop'));for(const p of ['../other.scop','C:\\evil.scop','/evil.scop','not-a-save.txt'])assert.equal(trackedSave('/game/appdata',hex(p)),undefined);});
+test('repeated snapshots accumulate each serial once and retain more than 16',()=>{const s=new CommsSession('/game/appdata',undefined,'worker');const c=context();for(let i=1;i<=50;i++)s.observe(1,c,[news(i)]);s.observe(1,c,[news(50)]);assert.equal(s.live(c).length,50);});
+test('save-as changes source and retires only pre-save provisional events',()=>{const s=new CommsSession('/game/appdata',undefined,'worker');const c=context();s.observe(1,c,[news(1),news(2)]);const before=s.archive;const next=context({revision:1,saveNameHex:hex('new.scop'),savedThrough:1});s.observe(1,next,[news(1),news(2),news(3)]);assert.notEqual(s.archive,before);assert.deepEqual(s.live(next).map(x=>x.ordinal),[2,3]);});
+test('load discards old timeline even when filename is unchanged',()=>{const s=new CommsSession('/game/appdata',undefined,'worker');s.observe(1,context(),[news(1)]);const next=context({timeline:'boot-2',savedThrough:1});s.observe(1,next,[news(1)]);assert.equal(s.live(next).length,0);});
+test('old live protocol remains valid and invalid calendar rejected',()=>{const {receivedDay,receivedTime,...legacy}=news(1);assert.ok(isMessages({schema:1,entries:[legacy]}));assert.ok(isMessages({schema:1,entries:[news(1)]}));assert.equal(isMessages({schema:1,entries:[{...news(1),receivedDay:'2018-02-30'}]}),false);assert.ok(isCommsContext(context()));});
+test('pending messages appear in day navigation after last save, not as native news',()=>{const s=new CommsSession('/game/appdata',undefined,'worker');const c=context();s.observe(1,c,[news(1)]);const a:HistoryArchive={schema:1,source:{saveName:'a.scop',saveSha256:'a'.repeat(64),registrySha256:'b'.repeat(64),owner:0,version:6,savedTimeRaw:'1',savedDay:'2018-11-13',savedTime:'10:00:00'},summary:{total:0},days:[{day:'2018-11-13',count:0,news:0,talk:0}],entriesByDay:{}};const page=historyPage(a,new URLSearchParams(),s.live(c),c.day);assert.equal(page.day,'2018-11-15');assert.equal(page.days.length,3);assert.equal(page.total,1);assert.equal(page.entries[0].type,'live');assert.equal(historyPage(a,new URLSearchParams('type=news'),s.live(c),c.day).total,0);});

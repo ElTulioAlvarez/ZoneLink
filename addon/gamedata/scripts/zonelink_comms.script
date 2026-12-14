@@ -34,6 +34,81 @@ local function integer(n)
     if type(n) ~= 'number' or n ~= n or math.abs(n)>9007199254740991 or n%1~=0 then return 'null' end
     return string.format('%.0f',n)
 end
+-- COMMS04-HF1: observe save lifecycle without changing original callbacks.
+local history_nonce,history_epoch,history_revision,history_save,history_cutoff
+local history_before,history_hooks,history_day,history_day_at,history_clock_warned
+local function history_log(s) pcall(function() printf('[ZoneLink-COMMS04] '..s) end) end
+local function save_basename(name)
+    if type(name)~='string' then return nil end
+    name=name:gsub('\\','/'):match('([^/]+)$')
+    if not name or #name>240 or name:find('[%c<>:"|?*]') or name=='.' or name=='..' then return nil end
+    if name:sub(-5):lower()~='.scop' then name=name..'.scop' end
+    return name
+end
+local function history_clock()
+    local ok,y,m,d,h,mi,s=pcall(function() return game.get_game_time():get(0,0,0,0,0,0,0) end)
+    if not ok or type(s)~='number' then
+        ok,y,m,d,h,mi,s=pcall(function() return game.get_game_time():get() end)
+    end
+    local function between(v,a,b) return type(v)=='number' and v%1==0 and v>=a and v<=b end
+    if not ok or not between(y,1,9999) or not between(m,1,12) or not between(d,1,31) or not between(h,0,23) or not between(mi,0,59) or not between(s,0,59) then
+        if not history_clock_warned then history_clock_warned=true; history_log('CLOCK_UNAVAILABLE') end
+        return nil,nil
+    end
+    return string.format('%04d-%02d-%02d',y,m,d),string.format('%02d:%02d:%02d',h,mi,s)
+end
+local function history_load(name)
+    history_epoch=history_epoch+1;history_revision=0;history_save=save_basename(name);history_cutoff=serial
+    history_before=nil;history_day=nil;history_day_at=nil;entries={};hints={};last_sig,last_event=nil,nil
+    history_log('LOAD '..tostring(history_save)..' epoch='..tostring(history_epoch))
+end
+local function history_pre_save(name)
+    history_before={name=save_basename(name),serial=serial}
+end
+local function history_saved(name)
+    local target=save_basename(name)
+    if not target then return end
+    if history_before and history_before.name and history_before.name:lower()==target:lower() then
+        history_cutoff=history_before.serial
+    else
+        -- Without a matching before-save event do not claim that pending messages were committed.
+        history_log('SAVE_WITHOUT_MATCHING_PRE '..target)
+    end
+    history_before=nil;history_save=target;history_revision=history_revision+1
+    history_log('SAVE '..target..' revision='..tostring(history_revision)..' cutoff='..tostring(history_cutoff))
+end
+local function history_install()
+    if history_hooks then return end
+    local manager=alife_storage_manager
+    if type(manager)~='table' then history_log('STORAGE_MANAGER_UNAVAILABLE');return end
+    local function wrap(key,observer,after)
+        local original=manager[key]
+        if original~=nil and type(original)~='function' then return false end
+        manager[key]=function(name,...)
+            if after then
+                local function done(...) pcall(observer,name);return ... end
+                if original then return done(original(name,...)) end
+                return done()
+            end
+            pcall(observer,name)
+            if original then return original(name,...) end
+        end
+        return true
+    end
+    local load=wrap('CALifeStorageManager_load',history_load,false)
+    local before=wrap('CALifeStorageManager_before_save',history_pre_save,true)
+    local save=wrap('CALifeStorageManager_save',history_saved,false)
+    history_hooks=true
+    history_log(string.format('HOOKS load=%s before=%s save=%s',tostring(load),tostring(before),tostring(save)))
+end
+function history_context(state)
+    if state~='active' or not history_nonce then return 'null' end
+    local now=time_global()
+    if not history_day_at or now<history_day_at or now-history_day_at>=1000 then
+        history_day=history_clock();history_day_at=now
+    end
+    return '{"timeline":"'..history_nonce..'-'..history_epoch..'","revision":'..history_revision..',"saveNameHex":'..hex(history_save,255)..',"savedThrough":'..integer(history_cutoff)..',"day":'..(history_day and ('"'..history_day..'"') or 'null')..'}'
+end
 local function clear_contacts() contacts,last,last_actor,last_level,last_device=nil,nil,nil,nil,nil end
 function reset()
     clear_contacts(); entries={}; hints={}; last_sig,last_event=nil,nil
@@ -117,7 +192,7 @@ local function news_icon(caption,body,ui)
 end
 local function receive(_,time_ui,caption_ui,message_ui,icon_ui)
     local ok,err=pcall(function()
-        if not authorized() then reset(); return end
+        if not authorized() then clear_contacts(); return end
         local time=time_ui and time_ui:GetText() or ''
         local caption=caption_ui and caption_ui:GetText() or ''
         local body=message_ui and message_ui:GetText() or ''
@@ -129,14 +204,22 @@ local function receive(_,time_ui,caption_ui,message_ui,icon_ui)
         serial=serial+1
         local key=news_icon(caption,body,icon_ui)
         if key and not portrait_reported then portrait_reported=true; log('NEWS_PORTRAIT_CAPTURED '..key) end
-        entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..',"icon":'..icon_json(key)..'}'
+        local received_day,received_time=history_clock()
+        local date_fields=received_day and (',"receivedDay":"'..received_day..'","receivedTime":"'..received_time..'"') or ''
+        entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..',"icon":'..icon_json(key)..date_fields..'}'
         if #entries>16 then table.remove(entries,1) end
         if serial==1 then log('FIRST_NEWS_CAPTURED') end
     end)
     if not ok and not warned then warned=true; log('NEWS_CAPTURE_FAILED '..tostring(err)) end
 end
 function start()
-    reset(); serial=0; warned=false; portrait_reported=false; actor_icon_reported,contact_icon_reported=false,false; contact_reported,contact_failed=false,false
+    reset(); serial=0; warned=false;
+    local wall_ok,wall=pcall(function() return os.time() end)
+    history_nonce=(tostring({})..tostring(wall_ok and wall or 0)..tostring(time_global())):gsub('[^%w]','')
+    history_epoch,history_revision,history_save,history_cutoff=0,0,nil,0
+    history_before,history_day,history_day_at,history_clock_warned=nil,nil,nil,false
+    pcall(history_install)
+     portrait_reported=false; actor_icon_reported,contact_icon_reported=false,false; contact_reported,contact_failed=false,false
     local ok,err=pcall(function() RegisterScriptCallback('on_news_received',receive) end)
     registered=ok
     local obs_ok,obs_err=pcall(install_observer)
@@ -144,7 +227,7 @@ function start()
     log(ok and 'NEWS_CALLBACK_REGISTERED' or ('NEWS_CALLBACK_UNAVAILABLE '..tostring(err)))
 end
 function payload(actor,state,region,device)
-    if state~='active' then reset(); return 'null','null' end
+    if state~='active' then clear_contacts(); return 'null','null' end
     local now=time_global()
     if not hooked and (not hook_last or now<hook_last or now-hook_last>=5000) then pcall(install_observer) end
     if not last or now<last or now-last>=5000 or actor~=last_actor or region~=last_level or device~=last_device then

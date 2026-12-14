@@ -4,6 +4,8 @@ import {CommandLink} from './commands.ts';
 import {portraitAssetName,portraitAssetPath} from './portrait-assets.ts';
 import {type ModuleKind} from '../../../packages/protocol/src/modules.ts';
 import {readModule} from './modules.ts';
+import {historyPage} from './comms-history.ts';
+import {CommsSession,sourceKey} from './comms-session.ts';
 import http from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -20,6 +22,7 @@ const dir=config.appData,lan=lanAddress(config.lanIP),host='127.0.0.1';
 const secrets=newSecrets(),dist=config.webRoot;
 const generatedPortraits=fileURLToPath(new URL('../../pda-web/public/maps/portraits/',import.meta.url));
 const reader=new Reader(dir);
+const commsSession=new CommsSession(dir,process.env.ZONELINK_COMMS_PYTHON,fileURLToPath(new URL('../../../tools/read_comms_save.py',import.meta.url)));
 const commands=new CommandLink(dir,reader,config.commands);
 const msg=():LiveMessage=>({protocol:1,type:'status',status:reader.status(),session:reader.session,sampleHz:reader.sampleHz,commandsEnabled:commands.enabled});
 const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
@@ -49,6 +52,20 @@ async function handle(req:http.IncomingMessage,res:http.ServerResponse){
   const result=await commands.submit(input);res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({result:result.result,id:result.id,quote:result.quote,reason:result.reason}));return;
  }
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return;}
+ if(p==='/api/comms/history'){
+  const before=reader.status().telemetry,context=before?.commsContext;
+  if(before?.state!=='active'||!context){res.writeHead(409).end();return;}
+  const session=reader.session,key=sourceKey(session,context);
+  commsSession.observe(session,context,before.messages?.entries??[]);
+  const selected=commsSession.archive;
+  if(!selected?.configured){res.writeHead(503).end();return;}
+  let archive;try{archive=await selected.load();}catch{res.writeHead(503).end();return;}
+  const after=reader.status().telemetry,next=after?.commsContext;
+  if(after?.state!=='active'||!next||sourceKey(reader.session,next)!==key){res.writeHead(409).end();return;}
+  commsSession.observe(reader.session,next,after.messages?.entries??[]);
+  let result;try{result=historyPage(archive,url.searchParams,commsSession.live(next),next.day);}catch{res.writeHead(400).end();return;}
+  res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(req.method==='HEAD'?undefined:JSON.stringify(result));return;
+ }
  const match=/^\/api\/modules\/(guide|taskboard|radio|tactical)$/.exec(p);
  if(match){const k=match[1] as ModuleKind;const before=reader.status().telemetry,ref=before?.state==='active'?before.modules?.[k]:null,session=reader.session;
   if(!ref){res.writeHead(409).end();return;}
@@ -83,7 +100,7 @@ const POLL_INTERVAL_MS = 25;
 let running=true, timer:ReturnType<typeof setTimeout>|undefined, lastLink='', lastSend=0;
 async function loop(){
  if(!running)return;
- try{const updated=await reader.poll(),m=msg(),now=Date.now();if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>262144)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
+ try{const updated=await reader.poll(),m=msg(),now=Date.now();const frame=m.status.telemetry;if(updated&&frame?.state==='active'&&frame.commsContext)commsSession.observe(m.session,frame.commsContext,frame.messages?.entries??[]);if(updated||m.status.link!==lastLink||now-lastSend>=1000){const raw=JSON.stringify(m);for(const ws of wss.clients){if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>262144)ws.terminate();else ws.send(raw);}}if(m.status.link!==lastLink)console.log(`[LINK] ${m.status.link}`);lastLink=m.status.link;lastSend=now;}}
  catch(e){console.error('[POLL]',e);}if(running)timer=setTimeout(loop,POLL_INTERVAL_MS);
 }
 for(const s of servers)s.on('error',e=>{console.error(e.message);process.exitCode=1;stop();});

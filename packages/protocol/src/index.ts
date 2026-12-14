@@ -1,10 +1,10 @@
 import {isCommandState,type CommandState} from './commands.ts';
 import {isModuleRefs,type ModuleRefs} from './modules.ts';
-import {isContacts,isMessages,isActorPortrait,type ActorPortrait,type Contacts,type Messages} from './comms.ts';
+import {isContacts,isMessages,isActorPortrait,isCommsContext,type CommsContext,type ActorPortrait,type Contacts,type Messages} from './comms.ts';
 import { isMirror, type Mirror } from './mirror.ts';
 export type Vec3 = [number, number, number];
 export type DeviceState = 'active' | 'no_actor' | 'dead' | 'no_pda' | 'uncharged' | 'device_error';
-export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null; command?: CommandState|null }
+export interface Telemetry { schema: 1; kind: 'data_link'; seq: number; state: DeviceState; level: string|null; pda: string|null; charge: number|null; charged: boolean; hour: number|null; minute: number|null; position: Vec3|null; direction: Vec3|null; mirror?: Mirror|null; contacts?: Contacts|null; messages?: Messages|null; commsContext?: CommsContext|null; portrait?: ActorPortrait|null; modules?: ModuleRefs|null; command?: CommandState|null }
 export interface Status { link: 'waiting'|'online'|'stale'; ageMs: number|null; telemetry: Telemetry|null }
 export interface LiveMessage { protocol: 1; type: 'status'; status: Status; session: number; sampleHz: number|null; commandsEnabled?: boolean }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v);
@@ -20,6 +20,7 @@ export function isTelemetry(v: unknown): v is Telemetry {
   if (t.modules != null && (t.state !== 'active' || !isModuleRefs(t.modules))) return false;
   if (t.portrait != null && (t.state !== 'active' || !isActorPortrait(t.portrait))) return false;
   if (t.contacts != null && (t.state !== 'active' || !isContacts(t.contacts))) return false;
+  if (t.commsContext != null && (t.state !== 'active' || !isCommsContext(t.commsContext))) return false;
   if (t.messages != null && (t.state !== 'active' || !isMessages(t.messages))) return false;
   if (t.mirror != null && (t.state !== 'active' || !isMirror(t.mirror))) return false;
   if (t.state === 'active') return id(t.pda) && id(t.level) && t.charge !== null && t.charged && vec(t.position) && vec(t.direction) && int(t.hour,23) && int(t.minute,59);

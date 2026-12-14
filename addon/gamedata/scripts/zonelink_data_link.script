@@ -120,6 +120,8 @@ local function capture()
     local mirror = mirror_payload(actor,state,region,section)
     local ok, contacts, messages = pcall(function() return zonelink_comms.payload(actor,state,region,section) end)
     if not ok then contacts,messages="null","null" end
+    local history_ok,history=pcall(function() return zonelink_comms.history_context(state) end)
+    if not history_ok then history='null' end
     local portrait_ok,portrait=pcall(function() return zonelink_comms.actor_portrait(actor,state) end)
     if not portrait_ok then portrait="null" end
     local command_ok,command=pcall(function() return zonelink_commands.payload(actor,state,region,section,seq) end)
@@ -131,7 +133,7 @@ local function capture()
         .. ',"pda":' .. json_id(section) .. ',"charge":' .. charge
         .. ',"charged":' .. tostring(charged) .. ',"hour":' .. hour
         .. ',"minute":' .. minute .. ',"position":' .. vector(pos)
-        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"portrait":' .. portrait .. ',"modules":' .. modules .. ' ,"command":' .. command .. '}'
+        .. ',"direction":' .. vector(dir) .. ',"mirror":' .. mirror .. ',"contacts":' .. contacts .. ',"messages":' .. messages .. ',"commsContext":' .. history .. ',"portrait":' .. portrait .. ',"modules":' .. modules .. ' ,"command":' .. command .. '}'
 end
 
 local function publish()
