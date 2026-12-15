@@ -20,6 +20,14 @@ local stashes={treasure=true,treasure_searched=true,treasure_unique=true,treasur
 local function registered(i,s) local v=safe(function()return level.map_has_object_spot(i,s)end);return v==true or type(v)=='number' and v>0 end
 local function spots(i,allowed)
  local out={};if not id(i) then return out end
+ -- ORIGIN04: standalone X-Ray exposes the native spot predicate,
+ -- but not the extended per-object spot enumeration API.
+ if type(level.map_get_object_spots_by_id)~='function' then
+  for s in pairs(allowed) do
+   if registered(i,s) then out[s]='' end
+  end
+  return out
+ end
  local native=safe(function()return level.map_get_object_spots_by_id(i)end)
  if type(native)~='table' then return out end
  for _,e in pairs(native) do if type(e)=='table' and allowed[e.spot_type] and registered(i,e.spot_type) then out[e.spot_type]=type(e.text)=='string' and e.text or '' end end
@@ -72,6 +80,9 @@ local member_spots={}
 for _,comm in ipairs({"stalker","dolg","freedom","killer","csky","monolith","army","ecolog","bandit","greh","isg","renegade","zombied"}) do member_spots[comm]='squadmate_'..comm..'_spot' end
 local body_spots={deadbody_location_whtx=true,deadbody_location_skul=true,deadbody_location_sdot=true,deadbody_location_mdot=true,deadbody_location_ldot=true}
 local function capture_patrols(out)
+ if safe(function()
+  return zonelink_capabilities.installed('item_milpda')
+ end)==false then return end
  local registry=safe(function()return SIMBOARD.squads end)
  if type(registry)~='table' then return end
  local eligible,any={},false
@@ -128,6 +139,9 @@ local function capture_patrols(out)
  end
 end
 local function capture_bodies(out)
+ if safe(function()
+  return zonelink_capabilities.installed('item_milpda')
+ end)==false then return end
  if safe(function()return item_milpda.actor_can_see_killspots()end)~=true then return end
  local registry=safe(function()return ish_kill_tracker.tracked_bodies end)
  if type(registry)~='table' then return end
@@ -205,35 +219,121 @@ local function compat_log(message)
 end
 local function compat_tick(now)
  if not compat_enabled or not completed then return end
+
  if not compat_scan then
   if compat_finished and now-compat_finished<60000 then return end
+
+  local sim=safe(function()return alife()end)
+  if not sim then return end
+
   local ids,seen={},{}
-  local ok=pcall(function()
-   alife():iterate_objects(function(o)
-    local i=safe(function()return o.id end)
-    if id(i) and not seen[i] then seen[i]=true;ids[#ids+1]=i end
+  local enumerated=false
+
+  if type(safe(function()return sim.iterate_objects end))=='function' then
+   enumerated=pcall(function()
+    sim:iterate_objects(function(o)
+     local i=safe(function()return o.id end)
+     if id(i) and not seen[i] then
+      seen[i]=true
+      ids[#ids+1]=i
+     end
+    end)
    end)
-  end)
-  if not ok then
-   compat_finished=now;compat_log('enumeration_failed');return
   end
-  compat_scan={ids=ids,cursor=1,found={},count=0}
+
+  if enumerated then
+   compat_scan={
+    ids=ids,
+    cursor=1,
+    limit=#ids,
+    found={},
+    count=0,
+    mode='iterator'
+   }
+  elseif type(safe(function()return sim.object end))=='function' then
+   -- Stock Anomaly itself uses this server object ID range.
+   -- Never enumerate the entire range within one engine callback.
+   compat_scan={
+    cursor=1,
+    limit=65534,
+    found={},
+    count=0,
+    mode='vanilla_ids'
+   }
+  else
+   compat_finished=now
+   compat_log('enumeration_unavailable')
+   return
+  end
+
   compat_known=compat_known or {}
-  compat_log(string.format('begin ids=%d',#ids))
+
+  compat_log(string.format(
+   'begin mode=%s total=%d',
+   compat_scan.mode,
+   compat_scan.limit
+  ))
  end
+
  local scan=compat_scan
+ local sim
+
+ if scan.mode=='vanilla_ids' then
+  sim=safe(function()return alife()end)
+  if not sim then return end
+ end
+
+ -- Shared compatibility budget: at most 64 IDs per scan tick.
  for n=1,64 do
-  local i=scan.ids[scan.cursor];if i==nil then break end
+  if scan.cursor>scan.limit then break end
+
+  local i=scan.ids and scan.ids[scan.cursor] or scan.cursor
   scan.cursor=scan.cursor+1
-  if next(spots(i,important)) then
-   scan.found[i]=true;compat_known[i]=true;scan.count=scan.count+1
+
+  -- Check existence only. Never read hidden object coordinates.
+  local exists=scan.ids~=nil or safe(function()
+   return sim:object(i)
+  end)~=nil
+
+  if exists then
+   local kinds={}
+
+   if next(spots(i,important)) then
+    kinds.object=true
+   end
+
+   if scan.mode=='vanilla_ids' then
+    if next(spots(i,stashes)) then
+     kinds.stash=true
+    end
+
+    if next(spots(i,areas)) then
+     kinds.area=true
+    end
+   end
+
+   if next(kinds) then
+    scan.found[i]=kinds
+    compat_known[i]=kinds
+    scan.count=scan.count+1
+   end
   end
  end
- if scan.cursor>#scan.ids then
-  compat_known=scan.found;compat_scan=nil;compat_finished=now
-  compat_log(string.format('complete scanned=%d registered_poi_ids=%d',#scan.ids,scan.count))
+
+ if scan.cursor>scan.limit then
+  compat_known=scan.found
+  compat_scan=nil
+  compat_finished=now
+
+  compat_log(string.format(
+   'complete mode=%s scanned=%d registered_poi_ids=%d',
+   scan.mode,scan.limit,scan.count
+  ))
  elseif (scan.cursor-1)%4096==0 then
-  compat_log(string.format('progress scanned=%d total=%d registered_poi_ids=%d',scan.cursor-1,#scan.ids,scan.count))
+  compat_log(string.format(
+   'progress mode=%s scanned=%d total=%d registered_poi_ids=%d',
+   scan.mode,scan.cursor-1,scan.limit,scan.count
+  ))
  end
 end
 local function begin(now)
@@ -267,9 +367,17 @@ local function begin(now)
  -- Only use the broad compatibility scan when the bulk API is unavailable.
  compat_enabled=source=='legacy'
  if compat_enabled then
-  for i in pairs(compat_known or {}) do
+  for i,kinds in pairs(compat_known or {}) do
    if #jobs>=16384 then break end
-   add(i,'object')
+
+   if type(kinds)=='table' then
+    for _,kind in ipairs({'object','stash','area'}) do
+     if #jobs>=16384 then break end
+     if kinds[kind] then add(i,kind) end
+    end
+   else
+    add(i,'object')
+   end
   end
  else
   compat_scan,compat_known,compat_finished=nil,nil,nil

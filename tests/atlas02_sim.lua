@@ -87,3 +87,50 @@ for i=72,75 do assert(not has(remote,i) and not accessed[i],'hidden or dynamic o
 entries[70]={};assert(not has(capture(),70),'removed bed persisted')
 reset();assert(not has(capture(),71),'compatibility candidates survived reset')
 print('PASS ATLAS02-HF2: remote native POIs, incremental fallback, no hidden coordinates, removal, reset')
+
+-- ORIGIN04: vanilla X-Ray without extended enumeration APIs.
+level.map_get_all_object_spots=nil
+level.map_get_object_spots_by_id=nil
+
+entries[40]={
+ {spot_type='ui_pda2_medic_location',text='Vanilla medic'}
+}
+
+entries[41]={
+ {spot_type='treasure_all',text='Hidden stash'}
+}
+
+local vanilla_base=alife
+
+function alife()
+ local sim=vanilla_base()
+
+ sim.iterate_objects=nil
+
+ sim.object=function(_,i)
+  if i==40 or i==41 then return {id=i} end
+ end
+
+ return sim
+end
+
+accessed[40]=nil
+accessed[41]=nil
+
+reset()
+tick(40000)
+tick(40100)
+tick(50001)
+
+local vanilla=capture()
+
+assert(has(vanilla,40),'Vanilla registered medic missing')
+assert(not has(vanilla,41),'Hidden stash exposed')
+assert(not accessed[41],'Hidden object coordinates accessed')
+
+entries[40]={}
+
+assert(not has(capture(),40),'Removed native marker persisted')
+
+print('PASS ORIGIN04: vanilla discovery, native visibility, removal')
+

@@ -125,3 +125,21 @@ We can build a fusion reactor.
 Please connect the ground wire first.
 
 MONKE FLIP SUCCESSFUL.
+
+## Anomaly 1.5.3 Standalone (Experimental)
+
+Standalone support is currently under development.
+
+For same-PC use, select Borderless display mode and run
+`g_always_active on` in the in-game console, followed by `cfg_save`.
+This allows the engine to continue publishing telemetry when
+the game loses window focus.
+
+Alternatively, use ZoneLink from another device on your trusted
+local network while keeping the game active. No display-mode
+changes are required for this usage scenario.
+
+ZoneLink does not automatically modify the game's configuration.
+The optional Taskboard module is available only when a compatible
+Taskboard addon is detected at runtime.
+
