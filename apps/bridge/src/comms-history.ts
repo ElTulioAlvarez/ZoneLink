@@ -68,7 +68,10 @@ export class CommsArchive {
     const {stdout}=await run(this.python!,['-X','utf8','-B',this.worker,'--save',this.save!],{encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:32*1024*1024});
     const value=validateArchive(JSON.parse(stdout));if(await this.key()!==key)throw Error('save changed');
     this.cache={key,value};return value;
-   }catch(e){this.failureUntil=Date.now()+5000;console.warn('[COMMS04] archive read failed');throw e;}
+   }catch(e){this.failureUntil=Date.now()+5000;console.warn(
+      '[COMMS04] archive read failed:',
+      (e instanceof Error ? e.message : String(e)).slice(0, 1500)
+    );throw e;}
   })();
   this.pending=work;try{return await work;}finally{if(this.pending===work)this.pending=null;}
  }

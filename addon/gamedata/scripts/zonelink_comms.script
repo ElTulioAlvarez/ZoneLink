@@ -1,3 +1,4 @@
+local origin05_hf2_enabled=false
 -- ZoneLink MIRROR03. Read-only contacts and native news callback.
 -- ASCII hex preserves the exact engine bytes until the browser decodes them.
 local contacts, last, last_actor, last_level, last_device
@@ -5,6 +6,29 @@ local entries, serial, registered = {}, 0, false
 local last_sig, last_event, warned = nil, nil, false
 local contact_reported,contact_failed=false,false
 local hints,hooked={},false
+
+-- ORIGIN05: standalone communications adapter.
+local receive
+local fallback_mode=false
+local fallback_pending={}
+
+local function native_callback_available()
+    if not debug or type(debug.getupvalue)~='function' then
+        return nil
+    end
+
+    for i=1,64 do
+        local name,value=debug.getupvalue(axr_main.callback_set,i)
+
+        if not name then break end
+
+        if name=='intercepts' and type(value)=='table' then
+            return value.on_news_received~=nil
+        end
+    end
+
+    return nil
+end
 local hook_last
 local portrait_reported=false
 local actor_icon_reported,contact_icon_reported=false,false
@@ -60,6 +84,7 @@ end
 local function history_load(name)
     history_epoch=history_epoch+1;history_revision=0;history_save=save_basename(name);history_cutoff=serial
     history_before=nil;history_day=nil;history_day_at=nil;entries={};hints={};last_sig,last_event=nil,nil
+    fallback_pending={}
     history_log('LOAD '..tostring(history_save)..' epoch='..tostring(history_epoch))
 end
 local function history_pre_save(name)
@@ -112,6 +137,7 @@ end
 local function clear_contacts() contacts,last,last_actor,last_level,last_device=nil,nil,nil,nil,nil end
 function reset()
     clear_contacts(); entries={}; hints={}; last_sig,last_event=nil,nil
+    fallback_pending={}
 end
 local function authorized()
     local a=db.actor
@@ -162,14 +188,93 @@ local function remember(msg,header,timeout,showtime,sender,sound,icon_by)
     hints[#hints+1]={caption=clean(caption),body=clean(body),key=key,expires=time_global()+math.max(120000,(tonumber(timeout) or 0)*1000+30000)}
     if #hints>64 then table.remove(hints,1) end
 end
+-- Observe accepted news without changing the native result.
+local function queue_native_tip(msg,header,timeout,showtime,sender,sound,icon_by)
+    if not authorized() or type(msg)~='string' then return end
+
+    local delay=tonumber(timeout) or 0
+
+    if delay<0 or delay>3600 then return end
+    if #fallback_pending>=64 then return end
+
+    local caption=header or game.translate_string('st_tip')
+    local body=game.translate_string(msg)
+
+    if type(caption)~='string' or type(body)~='string' then return end
+    if #caption>512 or #body>4096 then return end
+
+    local key=icon(icon_by=='npc' and sender
+        or ((news_manager.tips_icons or {})[sender or 'default']))
+
+    fallback_pending[#fallback_pending+1]={
+        due=time_global()+delay*1000,
+        caption=clean(caption),
+        body=clean(body),
+        key=key
+    }
+end
+
+local function flush_native_tips(now)
+    if not authorized() then
+        fallback_pending={}
+        return
+    end
+
+    local function ui_text(value)
+        return {GetText=function()return value end}
+    end
+
+    local i=1
+    while i<=#fallback_pending do
+        local event=fallback_pending[i]
+
+        if now>=event.due then
+            table.remove(fallback_pending,i)
+
+            local clock=string.format('%02d:%02d',
+                level.get_time_hours(),
+                level.get_time_minutes())
+
+            receive(nil,
+                ui_text(clock),
+                ui_text(event.caption),
+                ui_text(event.body),
+                nil,
+                event.key)
+        else
+            i=i+1
+        end
+    end
+end
+
 local function install_observer()
     if hooked then return end
     hook_last=time_global()
     local original=dynamic_news_helper.send_tip
     if type(original)~='function' then return end
-    dynamic_news_helper.send_tip=function(...)
-        pcall(remember,...)
-        return original(...)
+    if fallback_mode then
+        dynamic_news_helper.send_tip=function(
+            msg,header,timeout,showtime,sender,sound,icon_by,...
+        )
+            local function done(...)
+                if select(1,...)==true then
+                    pcall(queue_native_tip,msg,header,timeout,
+                        showtime,sender,sound,icon_by)
+                end
+
+                return ...
+            end
+
+            return done(original(msg,header,timeout,
+                showtime,sender,sound,icon_by,...))
+        end
+
+        origin05_hf2_enabled=true; log('ORIGIN05_NATIVE_TIP_OBSERVER_REGISTERED')
+    else
+        dynamic_news_helper.send_tip=function(...)
+            pcall(remember,...)
+            return original(...)
+        end
     end
     hooked=true; log('PORTRAIT_NEWS_OBSERVER_REGISTERED')
 end
@@ -190,7 +295,7 @@ local function news_icon(caption,body,ui)
     end
     return nil
 end
-local function receive(_,time_ui,caption_ui,message_ui,icon_ui)
+receive=function(_,time_ui,caption_ui,message_ui,icon_ui,forced_icon)
     local ok,err=pcall(function()
         if not authorized() then clear_contacts(); return end
         local time=time_ui and time_ui:GetText() or ''
@@ -202,12 +307,13 @@ local function receive(_,time_ui,caption_ui,message_ui,icon_ui)
         if signature==last_sig and last_event and now>=last_event and now-last_event<500 then return end
         last_sig,last_event=signature,now
         serial=serial+1
-        local key=news_icon(caption,body,icon_ui)
+        local key=forced_icon or news_icon(caption,body,icon_ui)
         if key and not portrait_reported then portrait_reported=true; log('NEWS_PORTRAIT_CAPTURED '..key) end
         local received_day,received_time=history_clock()
         local date_fields=received_day and (',"receivedDay":"'..received_day..'","receivedTime":"'..received_time..'"') or ''
         entries[#entries+1]='{"id":'..integer(serial)..',"timeHex":'..hex(type(time)=='string' and time or '',80)..',"captionHex":'..hex(caption,192)..',"bodyHex":'..hex(body,1024)..',"truncated":'..tostring(#caption>192 or #body>1024)..',"icon":'..icon_json(key)..date_fields..'}'
         if #entries>16 then table.remove(entries,1) end
+        log('ORIGIN05_NEWS_CAPTURED id='..tostring(serial))
         if serial==1 then log('FIRST_NEWS_CAPTURED') end
     end)
     if not ok and not warned then warned=true; log('NEWS_CAPTURE_FAILED '..tostring(err)) end
@@ -220,14 +326,37 @@ function start()
     history_before,history_day,history_day_at,history_clock_warned=nil,nil,nil,false
     pcall(history_install)
      portrait_reported=false; actor_icon_reported,contact_icon_reported=false,false; contact_reported,contact_failed=false,false
-    local ok,err=pcall(function() RegisterScriptCallback('on_news_received',receive) end)
+    local probe_ok,available=pcall(native_callback_available)
+    fallback_mode=probe_ok and available==false
+    fallback_pending={}
+
+    local ok,err=false,nil
+
+    if fallback_mode then
+        log('ORIGIN05_MODE vanilla_tip_observer')
+    else
+        ok,err=pcall(function()
+            RegisterScriptCallback('on_news_received',receive)
+        end)
+    end
+
     registered=ok
     local obs_ok,obs_err=pcall(install_observer)
     if not obs_ok then log('PORTRAIT_NEWS_OBSERVER_UNAVAILABLE '..tostring(obs_err)) end
-    log(ok and 'NEWS_CALLBACK_REGISTERED' or ('NEWS_CALLBACK_UNAVAILABLE '..tostring(err)))
+    if fallback_mode then
+        log(hooked and 'ORIGIN05_OBSERVER_READY'
+            or 'ORIGIN05_OBSERVER_PENDING')
+    else
+        log(ok and 'NEWS_CALLBACK_REGISTERED'
+            or ('NEWS_CALLBACK_UNAVAILABLE '..tostring(err)))
+    end
 end
 function payload(actor,state,region,device)
-    if state~='active' then clear_contacts(); return 'null','null' end
+    if state~='active' then
+        clear_contacts()
+        fallback_pending={}
+        return 'null','null'
+    end
     local now=time_global()
     if not hooked and (not hook_last or now<hook_last or now-hook_last>=5000) then pcall(install_observer) end
     if not last or now<last or now-last>=5000 or actor~=last_actor or region~=last_level or device~=last_device then
@@ -241,7 +370,11 @@ function payload(actor,state,region,device)
             log('CONTACTS_CAPTURE_OK'); contact_reported,contact_failed=true,false
         end
     end
-    local news=registered and ('{"schema":1,"entries":['..table.concat(entries,',')..']}') or 'null'
+    if fallback_mode and hooked then
+        pcall(flush_native_tips,now)
+    end
+
+    local news=(registered or (fallback_mode and hooked)) and ('{"schema":1,"entries":['..table.concat(entries,',')..']}') or 'null'
     return contacts or 'null',news
 end
 
@@ -251,4 +384,92 @@ function actor_portrait(actor,state)
     local portrait=character_icon(actor)
     if portrait and not actor_icon_reported then actor_icon_reported=true; log('ACTOR_PORTRAIT_ID '..portrait) end
     return '{"icon":'..icon_json(portrait)..',"nameHex":'..hex(ok and name or nil,128)..'}'
+end
+
+
+-- ORIGIN05A-HF2: additional native tip route, only in Vanilla fallback mode.
+-- Observe successful submissions, preserve original return and delay.
+-- No engine method replacement, no original game files modified.
+local hf2_queue, hf2_installed, hf2_warned = {}, false, false
+local function hf2_error(err)
+    if not hf2_warned then
+        hf2_warned=true
+        log('ORIGIN05_HF2_OBSERVER_ERROR '..tostring(err):sub(1,160))
+    end
+end
+local function hf2_enqueue(actor,news_id,timeout,sender)
+    if not origin05_hf2_enabled or not authorized() or not actor or actor:id()~=db.actor:id() then return end
+    if type(news_id)~='string' then return end
+    local caption=game.translate_string('st_tip')
+    local body=game.translate_string(news_id)
+    if type(caption)~='string' or type(body)~='string' or (caption=='' and body=='') then return end
+    local texture='ui_iconsTotal_grouping'
+    if type(sender)=='string' then
+        texture=(news_manager.tips_icons or {})[sender] or texture
+    elseif sender~=nil and news_manager.is_npc_stalker(sender:clsid()) then
+        texture=sender:character_icon()
+    end
+    if #hf2_queue>=64 then
+        log('ORIGIN05_HF2_QUEUE_FULL'); return
+    end
+    local delay=math.max(0,tonumber(timeout) or 0)
+    if delay~=delay or delay==math.huge then return end
+    hf2_queue[#hf2_queue+1]={due=time_global()+delay*1000,epoch=history_epoch,caption=caption,body=body,key=icon(texture)}
+    log('ORIGIN05_HF2_MANAGER_TIP_QUEUED')
+end
+local function hf2_install()
+    if hf2_installed or not origin05_hf2_enabled then return end
+    local original=news_manager.send_tip
+    if type(original)~='function' then return end
+    news_manager.send_tip=function(actor,news_id,timeout,sender,...)
+        local result=original(actor,news_id,timeout,sender,...)
+        if result==true then
+            local ok,err=pcall(hf2_enqueue,actor,news_id,timeout,sender)
+            if not ok then hf2_error(err) end
+        end
+        return result
+    end
+    hf2_installed=true
+    log('ORIGIN05_HF2_MANAGER_OBSERVER_REGISTERED')
+end
+local function hf2_text(text)
+    return {GetText=function() return text end}
+end
+local function hf2_flush(state)
+    if not origin05_hf2_enabled then return end
+    if state~='active' or not authorized() then hf2_queue={};return end
+    local now=time_global()
+    local keep={}
+    for _,event in ipairs(hf2_queue) do
+        if event.epoch==history_epoch then
+            if now>=event.due then
+                local _,clock=history_clock()
+                local before=serial
+                receive(nil,hf2_text(clock and clock:sub(1,5) or ''),hf2_text(event.caption),hf2_text(event.body),nil,event.key)
+                if serial>before then log('ORIGIN05_HF2_MANAGER_TIP_CAPTURED id='..tostring(serial)) end
+            else keep[#keep+1]=event end
+        end
+    end
+    hf2_queue=keep
+end
+local hf2_original_start=start
+function start()
+    origin05_hf2_enabled=false;hf2_queue={};hf2_warned=false
+    local result=hf2_original_start()
+    local ok,err=pcall(hf2_install)
+    if not ok then hf2_error(err) end
+    return result
+end
+local hf2_original_reset=reset
+function reset()
+    hf2_queue={}
+    return hf2_original_reset()
+end
+local hf2_original_payload=payload
+function payload(actor,state,region,device)
+    if origin05_hf2_enabled then
+        local ok,err=pcall(hf2_flush,state)
+        if not ok then hf2_queue={};hf2_error(err) end
+    end
+    return hf2_original_payload(actor,state,region,device)
 end

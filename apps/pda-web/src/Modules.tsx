@@ -18,11 +18,23 @@ const categories=['_notes','achievements','addons','anomalies','artefacts','char
 function initialBoardCategory():string{try{return sessionStorage.getItem('zonelink.taskboardCategory')??'';}catch{return '';}}
 export function useModule(kind:ModuleKind,ref:string|null,session:number,context:string|null=null):ModuleSnapshot|null{
  const [snapshot,setSnapshot]=useState<DisplaySnapshot|null>(null);
+ // Start the handoff clock when a valid current snapshot first becomes outdated.
+ // Do not restart it on subsequent reference changes or failed requests.
+ const [handoff,setHandoff]=useState<{snapshot:DisplaySnapshot;startedAt:number}|null>(null);
+ const now=Date.now();
+ const waiting=kind==='tactical'&&!!snapshot&&!!ref&&!!context&&snapshot.session===session&&snapshot.context===context&&snapshot.value.ref!==ref&&snapshot.value.ref.split('-')[1]===ref.split('-')[1];
+ const transition=waiting&&snapshot?(handoff?.snapshot===snapshot?handoff:{snapshot,startedAt:now}):null;
+ if(transition!==handoff)setHandoff(transition);
+ useEffect(()=>{
+  if(!handoff)return;
+  const timer=window.setTimeout(()=>setSnapshot(old=>old===handoff.snapshot?null:old),Math.max(0,1500-(Date.now()-handoff.startedAt)));
+  return()=>clearTimeout(timer);
+ },[handoff]);
  useEffect(()=>{if(!ref){setSnapshot(null);return;}let stopped=false,timer:number|undefined;const c=new AbortController();
   // Expire an old display if the replacement cannot be fetched. Do not extend on retries.
   const expiry=window.setTimeout(()=>setSnapshot(old=>old?.value.ref===ref?old:null),1500);
   const load=async()=>{try{const r=await fetch(`/api/modules/${kind}`,{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error('snapshot unavailable');const v:unknown=await r.json();if(!isModuleSnapshot(v)||v.kind!==kind||v.ref!==ref)throw Error('snapshot changed');if(!stopped)setSnapshot({session,context,value:v,receivedAt:Date.now()});}catch{if(!stopped)timer=window.setTimeout(load,250);}};void load();return()=>{stopped=true;c.abort();clearTimeout(timer);clearTimeout(expiry);};},[kind,ref,session,context]);
- const result=displaySnapshot(snapshot,ref,session,context,kind==='tactical');
+ const result=displaySnapshot(snapshot,ref,session,context,kind==='tactical',now,transition?.startedAt);
  return result?.kind===kind?result:null;
 }
 function EngineText({hex,encoding}:{hex:string|null;encoding:LegacyEncoding}){return <>{normalizeRuns(engineRuns(hex,encoding)).map((r,i)=><span key={i} style={r.color?{color:r.color}:undefined}>{r.text}</span>)}</>;}

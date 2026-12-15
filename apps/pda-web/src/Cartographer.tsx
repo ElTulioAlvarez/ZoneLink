@@ -43,7 +43,15 @@ export function Cartographer({telemetry,locale,session,commandToken,visible,icon
  useEffect(()=>{const c=new AbortController();const atlasRequest=fetch('/maps/atlas/registry.json',{cache:'no-cache',signal:c.signal}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json();});const lodRequest=fetch('/maps/atlas/lod/registry.json',{cache:'no-cache',signal:c.signal}).then(r=>r.ok?r.json():null).catch(()=>null);Promise.all([atlasRequest,lodRequest]).then(([a,l])=>{if(!c.signal.aborted){setTextures(parseTextureRegistry(l));setAtlas(parseAtlas(a));}}).catch(e=>{if(!c.signal.aborted)setError(String(e));});return()=>c.abort();},[]);
  const active=telemetry?.state==='active'&&telemetry.level&&telemetry.position&&telemetry.direction?{level:telemetry.level,position:telemetry.position,direction:telemetry.direction}:null;
  const refId=active&&visible?telemetry?.modules?.tactical??null:null;
- const tacticalContext=active&&telemetry?.command?.token?`${active.level}|${telemetry.pda}|${telemetry.command.scope??telemetry.command.token}`:null;
+ // ORIGIN05A-HF1: display continuity must not require command access.
+ const tacticalContext=active&&telemetry
+  ? JSON.stringify([
+      active.level,
+      telemetry.pda,
+      telemetry.commsContext?.timeline??null,
+      telemetry.command?.scope??telemetry.command?.token??null
+    ])
+  : null;
  const snap=useModule('tactical',refId,session,tacticalContext),tactical=snap?.kind==='tactical'?snap.data:null;
  const [filters,setFilters]=useState<Filters>({area:true,stash:true,task:true,object:true,patrol:true,corpse:true});
  const [encoding,setEncoding]=useState<LegacyEncoding>(()=>{try{return localStorage.getItem('zonelink.gameEncoding')==='windows-1251'?'windows-1251':'windows-1252';}catch{return 'windows-1252';}});

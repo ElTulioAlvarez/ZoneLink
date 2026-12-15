@@ -79,10 +79,124 @@ for _,s in pairs(patrol_spots) do patrol_allow[s]=true end
 local member_spots={}
 for _,comm in ipairs({"stalker","dolg","freedom","killer","csky","monolith","army","ecolog","bandit","greh","isg","renegade","zombied"}) do member_spots[comm]='squadmate_'..comm..'_spot' end
 local body_spots={deadbody_location_whtx=true,deadbody_location_skul=true,deadbody_location_sdot=true,deadbody_location_mdot=true,deadbody_location_ldot=true}
+-- ORIGIN05A-HF1: native standalone improved PDA support.
+local function capture_vanilla_patrols(out)
+ local actor=db.actor
+ if not actor or not item_device.is_pda_charged(true) then return end
+
+ local device=safe(function()
+  return actor:item_in_slot(8):section()
+ end)
+
+ if device~='device_pda_2' and device~='device_pda_3' then
+  return
+ end
+
+ local registry=safe(function()return SIMBOARD.squads end)
+ if type(registry)~='table' then return end
+
+ local community=safe(function()
+  return character_community(actor):sub(7)
+ end)
+
+ local warfare_community=safe(function()
+  return get_actor_true_community()
+ end)
+
+ local current=level.name()
+ local seen={}
+ local candidates=0
+
+ for i in pairs(registry) do
+  candidates=candidates+1
+
+  if candidates>4096 or #out>=4096 then break end
+
+  if id(i) then
+   local squad=safe(function()return alife_object(i)end)
+   local comm=squad and safe(function()return squad.player_id end)
+   local spot=type(comm)=='string' and patrol_spots[comm]
+
+   if squad and spot then
+    local commander=safe(function()
+     return squad:commander_id()
+    end)
+
+    local native_id=safe(function()
+     return squad.current_spot_id
+    end)
+
+    local ids={}
+
+    if id(native_id) then ids[#ids+1]=native_id end
+    if id(commander) then ids[#ids+1]=commander end
+
+    -- Warfare registers the marker on the squad itself.
+    ids[#ids+1]=i
+
+    for _,target in ipairs(ids) do
+     if target~=0 and not seen[target] and registered(target,spot) then
+      local eligible=false
+
+      if device=='device_pda_2' then
+       eligible=comm==community
+
+       if target==i and warfare_community then
+        eligible=comm==warfare_community
+       end
+
+      elseif device=='device_pda_3' then
+       if target==i then
+        eligible=safe(function()
+         return game_relations.is_factions_enemies(
+          warfare_community,comm
+         )
+        end)==false
+       else
+        local relation=safe(function()
+         return squad:get_squad_relation()
+        end)
+
+        eligible=relation=='friends' or relation=='neutral'
+       end
+      end
+
+      if eligible then
+       local region=safe(function()
+        return alife():level_name(
+         game_graph():vertex(squad.m_game_vertex_id):level_id()
+        )
+       end)
+
+       if region==current then
+        local hint=safe(function()
+         return game.translate_string(comm)
+        end) or ''
+
+        local encoded,r=encode_marker(
+         target,spot,hint,'patrol',nil
+        )
+
+        if encoded and r==current then
+         out[#out+1]=encoded
+         seen[target]=true
+         break
+        end
+       end
+      end
+     end
+    end
+   end
+  end
+ end
+end
+
 local function capture_patrols(out)
  if safe(function()
   return zonelink_capabilities.installed('item_milpda')
- end)==false then return end
+ end)==false then
+  return capture_vanilla_patrols(out)
+ end
  local registry=safe(function()return SIMBOARD.squads end)
  if type(registry)~='table' then return end
  local eligible,any={},false

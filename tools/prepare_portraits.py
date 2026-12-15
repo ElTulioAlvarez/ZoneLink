@@ -91,10 +91,35 @@ def build(layers,config_folders,texture_folders,stage):
     return reg,report
 
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--root',type=Path,default=Path(r'E:\ZoneLink'));ap.add_argument('--game',type=Path,default=Path(r'E:\GAMMA\Anomaly'));ap.add_argument('--mo2',type=Path,default=Path(r'E:\GAMMA\GAMMA RC3'));ap.add_argument('--profile');ap.add_argument('--no-unpack',action='store_true');args=ap.parse_args()
-    root,game,mo2=(x.resolve() for x in (args.root,args.game,args.mo2));profile=profile_name(mo2,args.profile)
-    if not (root/'apps/pda-web').is_dir():raise SystemExit('ZoneLink workspace not found')
-    layers=roots(mo2,game,profile);out=root/'apps/pda-web/public/maps/portraits';out.mkdir(parents=True,exist_ok=True)
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--root',type=Path,default=Path(r'E:\ZoneLink'));ap.add_argument('--game',type=Path,default=Path(r'E:\GAMMA\Anomaly'));ap.add_argument('--mo2',type=Path,default=Path(r'E:\GAMMA\GAMMA RC3'));ap.add_argument('--profile');ap.add_argument('--no-unpack',action='store_true')
+    ap.add_argument(
+        '--standalone',
+        action='store_true',
+        help='Extract portraits directly from Anomaly without MO2.'
+    )
+    args=ap.parse_args()
+    root,game,mo2=(x.resolve() for x in (args.root,args.game,args.mo2))
+
+    if not (root/'apps/pda-web').is_dir():
+        raise SystemExit('ZoneLink workspace not found')
+
+    if args.standalone:
+        if args.profile:
+            ap.error('--profile cannot be used with --standalone')
+
+        if not (game/'db').is_dir():
+            ap.error('Standalone game database directory not found')
+
+        profile='Standalone Anomaly'
+        layers=[('base loose',game/'gamedata')]
+    else:
+        profile=profile_name(mo2,args.profile)
+        layers=roots(mo2,game,profile)
+
+    print(f'[ PROFILE ] {profile}',flush=True)
+
+    out=root/'apps/pda-web/public/maps/portraits'
+    out.mkdir(parents=True,exist_ok=True)
     evidence=root/'research/portraits';evidence.mkdir(parents=True,exist_ok=True);stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f'); errors=[]
     with tempfile.TemporaryDirectory(prefix='zl-portraits-') as temp, tempfile.TemporaryDirectory(prefix='.portrait-',dir=out) as staging:
         configs=[];textures=[]
@@ -102,7 +127,11 @@ def main():
             for rel,where in [('configs/configs.db0',configs),('textures/textures_ui.db0',textures)]:
                 try:where.append(unpack(game,game/'db'/rel,Path(temp)))
                 except Exception as e:errors.append(f'{rel}: {e}')
-        stage=Path(staging);reg,report=build(layers,configs,textures,stage);report.update(profile=profile,archive_errors=errors)
+        stage=Path(staging);reg,report=build(layers,configs,textures,stage);report.update(
+            profile=profile,
+            mode='standalone' if args.standalone else 'mo2',
+            archive_errors=errors
+        )
         if reg['icons']:
             for f in stage.iterdir():os.replace(f,out/f.name)
             tmp=out/'registry.json.tmp';tmp.write_text(json.dumps(reg,ensure_ascii=False,separators=(',',':')),encoding='utf-8');os.replace(tmp,out/'registry.json')
