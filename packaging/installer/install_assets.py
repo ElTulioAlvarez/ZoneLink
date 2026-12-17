@@ -1,10 +1,10 @@
-"""ZoneLink RC installer helper. Only touches its app directory and selected portable MO2 profile."""
+"""ZoneLink installer helper: portable MO2 or a standalone Anomaly 1.5.3 installation."""
 from __future__ import annotations
 import argparse, codecs, uuid, contextlib, hashlib, json, os, re, shutil, subprocess, sys, tempfile, traceback
 from pathlib import Path
 
 MOD = 'ZoneLink - AntimatterMX'
-SCRIPTS = {'zonelink_'+x+'.script' for x in ('data_link','comms','modules','commands','tactical','spatial','travel')}
+SCRIPTS = {'zonelink_'+x+'.script' for x in ('capabilities','data_link','comms','modules','commands','tactical','spatial','travel')}
 
 def atomic(path: Path, data: bytes):
     fd, name = tempfile.mkstemp(prefix='.zonelink-', dir=path.parent)
@@ -46,6 +46,35 @@ def modlist_update(raw):
 def file_hashes(root):
     return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
 
+def validate_payload(app):
+    addon=app/'addon'/MOD
+    scripts=addon/'gamedata/scripts'
+    if not scripts.is_dir() or {p.name for p in scripts.iterdir()}!=SCRIPTS or not all((scripts/n).is_file() for n in SCRIPTS):
+        raise ValueError('Invalid addon payload')
+    if (app/'config/settings.json').exists() or (app/'config/install-receipt.json').exists() or (app/'data/maps').exists():
+        raise ValueError('Fresh install requires empty config and resource directories')
+    return addon
+
+def validate_standalone(app, game):
+    if not all(p.is_absolute() for p in (app,game)): raise ValueError('Absolute paths required')
+    if within(app.resolve(),game.resolve()) or within(game.resolve(),app.resolve()):
+        raise ValueError('Install ZoneLink outside the Anomaly directory')
+    if not (game/'appdata').is_dir() or not (game/'db').is_dir() or not (game/'tools/converter.exe').is_file():
+        raise ValueError('Anomaly appdata, db and tools/converter.exe required')
+    if not (game/'bin/AnomalyDX11AVX.exe').is_file():
+        raise ValueError('Validated stock Anomaly DX11-AVX executable not found')
+    dest=game/'gamedata/scripts'
+    if not within(dest.resolve(),game.resolve()):
+        raise ValueError('Game scripts directory resolves outside Anomaly')
+    if dest.exists() and not dest.is_dir():
+        raise ValueError('Invalid game scripts directory')
+    if dest.is_dir():
+        conflicts=[p.name for p in dest.iterdir() if p.name.casefold().startswith('zonelink_') and p.suffix.casefold()=='.script']
+        if conflicts:
+            raise ValueError('Existing ZoneLink scripts: '+', '.join(sorted(conflicts))+
+                '. Back them up outside gamedata before a fresh standalone install.')
+    return dest,validate_payload(app)
+
 def validate(app, game, mo2, profile):
     if not all(p.is_absolute() for p in (app,game,mo2)): raise ValueError('Absolute paths required')
     if any(within(app,p) or within(p,app) for p in (game,mo2)): raise ValueError('Install ZoneLink outside GAMMA and MO2')
@@ -59,9 +88,7 @@ def validate(app, game, mo2, profile):
     for folder in (mo2/'overwrite/gamedata/scripts',game/'gamedata/scripts'):
         if folder.is_dir() and any(p.name.lower() in SCRIPTS for p in folder.iterdir()):
             raise ValueError('Conflicting ZoneLink scripts in: '+str(folder))
-    addon=app/'addon'/MOD
-    if not (addon/'gamedata/scripts').is_dir() or {p.name for p in (addon/'gamedata/scripts').iterdir()}!=SCRIPTS: raise ValueError('Invalid addon payload')
-    if (app/'config/settings.json').exists() or (app/'config/install-receipt.json').exists() or (app/'data/maps').exists(): raise ValueError('Fresh install requires empty config and resource directories')
+    addon=validate_payload(app)
     raw=ml.read_bytes(); new=modlist_update(raw)
     return ml,dest,addon,raw,new
 
@@ -86,18 +113,21 @@ def extract(app, game, mo2, profile, stage, log):
     (stage/'apps/pda-web').mkdir(parents=True)
     for script in ('prepare_atlas.py','prepare_mobile_maps.py','prepare_portraits.py'):
         cmd=[sys.executable,"-X","utf8",str(app/'tools/extractor'/script),'--root',str(stage)]
-        if script!='prepare_mobile_maps.py': cmd+=['--game',str(game),'--mo2',str(mo2),'--profile',profile]
+        if script!='prepare_mobile_maps.py':
+            cmd+=['--game',str(game)]
+            if mo2 is None: cmd+=['--standalone']
+            else: cmd+=['--mo2',str(mo2),'--profile',profile]
         print('[EXTRACT]',script,flush=True); log.flush()
         subprocess.run(cmd,check=True,cwd=app,stdout=log,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONUTF8':'1'})
     return stage/'apps/pda-web/public/maps'
 
-def require_closed():
+def require_closed(standalone=False):
     if os.name != 'nt': return
     tasklist=Path(os.environ['SystemRoot'])/'System32/tasklist.exe'
     result=subprocess.run([str(tasklist),'/FO','CSV','/NH'],capture_output=True,check=True)
     names=re.findall(rb'^"([^"\r\n]+)"',result.stdout,re.M)
-    if any(n.lower() in (b'modorganizer.exe',b'zonelink.exe') or re.fullmatch(rb'anomaly.*\.exe',n.lower()) for n in names):
-        raise RuntimeError('Close GAMMA, MO2 and ZoneLink before installing.')
+    if any(n.lower()==b'zonelink.exe' or (not standalone and n.lower()==b'modorganizer.exe') or re.fullmatch(rb'anomaly.*\.exe',n.lower()) for n in names):
+        raise RuntimeError('Close Anomaly and ZoneLink before installing.' if standalone else 'Close GAMMA, MO2 and ZoneLink before installing.')
 
 def install(app,game,mo2,profile,commands,log,extractor=extract):
     require_closed()
@@ -130,10 +160,64 @@ def install(app,game,mo2,profile,commands,log,extractor=extract):
                 raise
     print('[OK]',summary,'Profile:',profile,'Backup:',backup,flush=True)
 
+def install_standalone(app,game,commands,log,extractor=extract):
+    """Fresh, exclusive deployment of only our own Lua files; never overwrite mods."""
+    require_closed(standalone=True)
+    dest,addon=validate_standalone(app,game)
+    (app/'config').mkdir(exist_ok=True); (app/'data').mkdir(exist_ok=True)
+    maps=app/'data/maps'; settings=app/'config/settings.json'; receipt=app/'config/install-receipt.json'
+    with tempfile.TemporaryDirectory(prefix='zl-install-',dir=app) as tmp:
+        stage=Path(tmp)
+        output=extractor(app,game,None,None,stage,log)
+        summary=verify_maps(output)
+        require_closed(standalone=True)
+        dest,addon=validate_standalone(app,game) # recheck after potentially long extraction
+        source=addon/'gamedata/scripts'
+        created=[]; moved=False; wrote_settings=False; wrote_receipt=False
+        new_dirs=[p for p in (dest,dest.parent) if not p.exists()]
+        try:
+            dest.mkdir(parents=True,exist_ok=True)
+            if not within(dest.resolve(),game.resolve()):
+                raise RuntimeError('Game scripts path changed')
+            for name in sorted(SCRIPTS):
+                target=dest/name
+                data=(source/name).read_bytes()
+                # Exclusive creation also closes the check/write race.
+                with target.open('xb') as f:
+                    created.append(target)
+                    f.write(data); f.flush(); os.fsync(f.fileno())
+            hashes={'gamedata/scripts/'+p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in created}
+            if hashes!=file_hashes(addon):
+                raise RuntimeError('Deployed addon differs from the installer payload')
+            os.rename(output,maps); moved=True
+            atomic(settings,encode_json({'schema':1,'appData':str(game/'appdata'),'lanIP':None,'commands':commands})); wrote_settings=True
+            atomic(receipt,encode_json({'schema':1,'mode':'standalone','game':str(game),'addonHashes':hashes,'assets':summary})); wrote_receipt=True
+        except BaseException:
+            if wrote_receipt: receipt.unlink(missing_ok=True)
+            if wrote_settings: settings.unlink(missing_ok=True)
+            if moved: shutil.rmtree(maps)
+            for target in reversed(created): target.unlink(missing_ok=True)
+            for folder in new_dirs:
+                try: folder.rmdir()
+                except OSError: pass
+            raise
+    print('[OK]',summary,'Mode: standalone','Game:',game,flush=True)
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--app',type=Path,required=True); p.add_argument('--game',type=Path,required=True); p.add_argument('--mo2',type=Path,required=True); p.add_argument('--profile',required=True); p.add_argument('--commands',action='store_true'); a=p.parse_args()
+    p=argparse.ArgumentParser()
+    p.add_argument('--app',type=Path,required=True); p.add_argument('--game',type=Path,required=True)
+    p.add_argument('--mo2',type=Path); p.add_argument('--profile')
+    p.add_argument('--standalone',action='store_true'); p.add_argument('--commands',action='store_true')
+    a=p.parse_args()
+    if a.standalone and (a.mo2 is not None or a.profile is not None):
+        p.error('--standalone cannot be combined with --mo2 or --profile')
+    if not a.standalone and (a.mo2 is None or a.profile is None):
+        p.error('MO2 mode requires --mo2 and --profile')
     app=a.app.resolve(); (app/'logs').mkdir(exist_ok=True)
     with (app/'logs/install.log').open('w',encoding='utf-8') as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
-        try: install(app,a.game.resolve(),a.mo2.resolve(),a.profile,a.commands,log); return 0
+        try:
+            if a.standalone: install_standalone(app,a.game.resolve(),a.commands,log)
+            else: install(app,a.game.resolve(),a.mo2.resolve(),a.profile,a.commands,log)
+            return 0
         except Exception: traceback.print_exc(file=log); return 1
 if __name__=='__main__': raise SystemExit(main())

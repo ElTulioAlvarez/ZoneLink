@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory=$true)][string]$Output,
     [string]$ISCC,
     [string]$Python = 'python',
-    [string]$PillowVersion
+    [string]$PillowVersion,
+    [ValidateSet('Gamma','Anomaly')][string]$Target = 'Gamma'
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -45,7 +46,7 @@ try {
     $AddonDirs = @(Get-ChildItem -LiteralPath $Addon -Force)
     if ($AddonDirs.Count -ne 1 -or $AddonDirs[0].Name -ne 'ZoneLink - AntimatterMX') { throw 'Unexpected addon directories.' }
     $ScriptDir = Join-Path $Addon 'ZoneLink - AntimatterMX\gamedata\scripts'
-    $Expected = @('zonelink_data_link.script','zonelink_comms.script','zonelink_modules.script','zonelink_commands.script','zonelink_tactical.script','zonelink_spatial.script','zonelink_travel.script')
+    $Expected = @('zonelink_capabilities.script','zonelink_data_link.script','zonelink_comms.script','zonelink_modules.script','zonelink_commands.script','zonelink_tactical.script','zonelink_spatial.script','zonelink_travel.script')
     $Actual = @(Get-ChildItem -LiteralPath $ScriptDir -File | Select-Object -ExpandProperty Name)
     if (@(Compare-Object $Expected $Actual).Count -ne 0) { throw 'Unexpected addon scripts.' }
     # Verify the staged addon was built from the current release source, not a stale portable build.
@@ -58,9 +59,9 @@ try {
         if ($SourceHash -ne $StagedHash) { throw "Stale portable addon: $Name. Rebuild from current release source." }
         $AddonHashes[$Name] = $StagedHash
     }
-    Write-Host '[OK] All seven addon scripts match release source.' -ForegroundColor Green
+    Write-Host "[OK] All $($Expected.Count) addon scripts match release source." -ForegroundColor Green
     $AllAddonFiles = @(Get-ChildItem -LiteralPath $Addon -Recurse -File -Force)
-    if ($AllAddonFiles.Count -ne 7) { throw 'Unexpected files in addon payload.' }
+    if ($AllAddonFiles.Count -ne $Expected.Count) { throw 'Unexpected files in addon payload.' }
     Copy-Item -LiteralPath (Join-Path $Root 'apps\launcher\zonelink.ico') -Destination (Join-Path $Payload 'ZoneLink.ico')
     # Official Node Windows x64 ZIP (LTS); keep original license.
     $NodeExtract = Join-Path $Work 'node-zip'
@@ -134,11 +135,13 @@ try {
         if ($File.Extension -in @('.scop','.sav','.frame','.db0','.dds','.log') -or $File.Name -eq 'zonelink-journal.json') { throw "Unexpected private/game file: $($File.FullName)" }
     }
     Run-Native (Join-Path $NodeDest 'node.exe') @('--check',(Join-Path $Payload 'bridge\apps\bridge\src\index.js'))
-    $BuildInfo = [ordered]@{version='1.0.0';lzokay='2.1.0';lzokayWheelSha256=$LzoHash;node=$Info.version;python=$PyVersion;pillow=$PillowVersion;nodeZipSha256=(Get-FileHash -LiteralPath $NodeZip).Hash;pythonZipSha256=(Get-FileHash -LiteralPath $PythonZip).Hash;pillowWheelSha256=(Get-FileHash -LiteralPath $WheelPath).Hash;assetsIncluded=$false;redistributable=$false;addonHashes=$AddonHashes;launcherSha256=(Get-FileHash -LiteralPath (Join-Path $Payload 'ZoneLink.exe') -Algorithm SHA256).Hash}
+    $BuildInfo = [ordered]@{version='1.0.0';target=$Target;lzokay='2.1.0';lzokayWheelSha256=$LzoHash;node=$Info.version;python=$PyVersion;pillow=$PillowVersion;nodeZipSha256=(Get-FileHash -LiteralPath $NodeZip).Hash;pythonZipSha256=(Get-FileHash -LiteralPath $PythonZip).Hash;pillowWheelSha256=(Get-FileHash -LiteralPath $WheelPath).Hash;assetsIncluded=$false;redistributable=$false;addonHashes=$AddonHashes;launcherSha256=(Get-FileHash -LiteralPath (Join-Path $Payload 'ZoneLink.exe') -Algorithm SHA256).Hash}
     [IO.File]::WriteAllText((Join-Path $Payload 'BUILD-INFO.json'),($BuildInfo | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     New-Item -ItemType Directory -Path $Output | Out-Null
-    Run-Native $ISCC @("/DPayloadDir=$Payload","/DReleaseOutput=$Output",(Join-Path $Root 'packaging\installer\ZoneLink.iss'))
-    $Exe = Join-Path $Output 'ZoneLink-Setup-1.0.0-x64.exe'
+    $InstallerScript = if ($Target -eq 'Anomaly') {'ZoneLink-Anomaly.iss'} else {'ZoneLink.iss'}
+    $SetupName = if ($Target -eq 'Anomaly') {'ZoneLink-Anomaly-Setup-1.0.0-x64.exe'} else {'ZoneLink-Setup-1.0.0-x64.exe'}
+    Run-Native $ISCC @("/DPayloadDir=$Payload","/DReleaseOutput=$Output",(Join-Path $Root "packaging\installer\$InstallerScript"))
+    $Exe = Join-Path $Output $SetupName
     if (!(Test-Path -LiteralPath $Exe -PathType Leaf)) { throw 'Installer not generated.' }
     Get-FileHash -LiteralPath $Exe
     Write-Host "[OK] $Exe" -ForegroundColor Green

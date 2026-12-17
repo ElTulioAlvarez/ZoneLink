@@ -7,8 +7,8 @@ const textures:Readonly<Record<string,string>>=Object.freeze({"fast_travel": "ui
 const patrolColors:Readonly<Record<string,string>>=Object.freeze({"warfare_stalker_spot": "#ffff80", "warfare_duty_spot": "#c02020", "warfare_freedom_spot": "#20c080", "warfare_killer_spot": "#4080c0", "warfare_csky_spot": "#90f4ff", "warfare_monolith_spot": "#a05ca0", "warfare_army_spot": "#90c090", "warfare_ecolog_spot": "#ff8000", "warfare_bandit_spot": "#704214", "warfare_greh_spot": "#c85c8c", "warfare_isg_spot": "#c06e64", "warfare_renegade_spot": "#aaff64", "warfare_zombied_spot": "#202020"});
 const memberFaction:Readonly<Record<string,string>>=Object.freeze({"squadmate_stalker_spot": "warfare_stalker_spot", "squadmate_dolg_spot": "warfare_duty_spot", "squadmate_freedom_spot": "warfare_freedom_spot", "squadmate_killer_spot": "warfare_killer_spot", "squadmate_csky_spot": "warfare_csky_spot", "squadmate_monolith_spot": "warfare_monolith_spot", "squadmate_army_spot": "warfare_army_spot", "squadmate_ecolog_spot": "warfare_ecolog_spot", "squadmate_bandit_spot": "warfare_bandit_spot", "squadmate_greh_spot": "warfare_greh_spot", "squadmate_isg_spot": "warfare_isg_spot", "squadmate_renegade_spot": "warfare_renegade_spot", "squadmate_zombied_spot": "warfare_zombied_spot"});
 export function patrolTint(spot:string):string|null{const key=Object.hasOwn(memberFaction,spot)?memberFaction[spot]:spot;return Object.hasOwn(patrolColors,key)?patrolColors[key]:null;}
-const corpseTextures:Readonly<Record<string,string>>=Object.freeze({deadbody_location_whtx:'ui_AlphaLion_XCorpseMarker-large',deadbody_location_skul:'ui_mapspot_skull_large',deadbody_location_sdot:'ui_mmap_common_actor',deadbody_location_mdot:'ui_mmap_common_actor',deadbody_location_ldot:'ui_mmap_common_actor'});
-export function markerTint(m:TacticalMarker):string|null{return m.kind==='patrol'?patrolTint(m.spot):m.kind==='corpse'&&m.spot.endsWith('dot')?'#32c3ff':null;}
+const corpseTextures:Readonly<Record<string,string>>=Object.freeze({deadbody_location:'ui_mmap_common_actor',deadbody_location_whtx:'ui_AlphaLion_XCorpseMarker-large',deadbody_location_skul:'ui_mapspot_skull_large',deadbody_location_sdot:'ui_mmap_common_actor',deadbody_location_mdot:'ui_mmap_common_actor',deadbody_location_ldot:'ui_mmap_common_actor'});
+export function markerTint(m:TacticalMarker):string|null{return m.kind==='patrol'?patrolTint(m.spot):m.kind==='corpse'?(m.spot==='deadbody_location'?'#a8a8a8':m.spot.endsWith('dot')?'#32c3ff':null):null;}
 
 export type MissionMarkerKind =
  'primary' | 'secondary' | 'waypoint';
@@ -45,7 +45,7 @@ export function markerVisual(m:TacticalMarker,atlas:boolean,selected:boolean,ins
  const color=mission==='primary'?'#f0c66b':
  mission==='secondary'?'#8dd5c4':
  mission==='waypoint'?'#9cbaff':
- selected?'#fff0a0':m.kind==='patrol'?(patrolTint(m.spot)==='#202020'?'#a5a5a5':patrolTint(m.spot)??'#b8c9a8'):m.kind==='corpse'?(m.spot.endsWith('dot')?'#32c3ff':'#f2f4e9'):m.kind==='stash'?'#d3b5f4':m.kind==='area'?'#8ed5e6':m.kind==='object'?(m.spot==='campfire_lit'?'#ffc078':m.spot==='campfire_unlit'?'#b9c6af':m.spot.startsWith('level_changer_')?'#c7ef92':'#8ed5e6'):'#ffbd82';
+ selected?'#fff0a0':m.kind==='patrol'?(patrolTint(m.spot)==='#202020'?'#a5a5a5':patrolTint(m.spot)??'#b8c9a8'):m.kind==='corpse'?(markerTint(m)??'#f2f4e9'):m.kind==='stash'?'#d3b5f4':m.kind==='area'?'#8ed5e6':m.kind==='object'?(m.spot==='campfire_lit'?'#ffc078':m.spot==='campfire_unlit'?'#b9c6af':m.spot.startsWith('level_changer_')?'#c7ef92':'#8ed5e6'):'#ffbd82';
  return {radius,iconSize:atlas?13:16,hitRadius:19,nearbyRadius:38,color,highlight:selected||inspected};
 }
 /** Stable paint layers: settlements first, focused markers last. */

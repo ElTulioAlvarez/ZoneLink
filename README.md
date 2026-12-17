@@ -126,9 +126,13 @@ Please connect the ground wire first.
 
 MONKE FLIP SUCCESSFUL.
 
-## Anomaly 1.5.3 Standalone (Experimental)
+## Anomaly 1.5.3 Standalone (Validation Build)
 
-Standalone support is currently under development.
+Standalone Anomaly 1.5.3 DX11 AVX has a dedicated installer target.
+The standalone build does not require MO2 or neXt-Ray. See
+[standalone build and installation instructions](RELEASE-ANOMALY-1.5.3.md).
+The existing GAMMA release remains separate; validate the standalone
+installer on Windows before publishing it.
 
 For same-PC use, select Borderless display mode and run
 `g_always_active on` in the in-game console, followed by `cfg_save`.

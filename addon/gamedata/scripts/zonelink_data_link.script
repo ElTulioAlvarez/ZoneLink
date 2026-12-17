@@ -95,29 +95,83 @@ local function mirror_payload(actor,state,region,device)
 end
 
 -- SIGNAL01 BEGIN: observe existing AtmosFear managers; never initialize or mutate them.
-local signal_last, signal_cache
-local function reset_signal() signal_last, signal_cache = nil, nil end
-local function event_phase(provider, instance)
-    local ok, phase = pcall(function()
+-- ORIGIN08: stock 1.5.3 starts its managers before the warning window ends.
+local signal_last, signal_cache, signal_native
+local signal_diag = {}
+local function reset_signal()
+    signal_last, signal_cache, signal_native = nil, nil, nil
+    signal_diag = {}
+end
+local function finite(v)
+    return type(v) == 'number' and v == v and math.abs(v) < math.huge
+end
+local function stock_schedule()
+    if signal_native == nil then
+        -- Preserve the established Milspec/GAMMA adapter; confirm the stock
+        -- duration signature separately for each existing native manager.
+        local ok, milspec = pcall(function()
+            return zonelink_capabilities.installed('item_milpda')
+        end)
+        signal_native = ok and milspec == false
+    end
+    return signal_native
+end
+local function event_phase(provider, instance, duration_field, duration, warning_until)
+    local ok, phase, profile, elapsed = pcall(function()
         local mgr = provider()[instance]
-        if not mgr or type(mgr.started) ~= 'boolean' then return 'unknown' end
-        if not mgr.started then return 'idle' end
-        -- An event may be scheduled/started before its visual weather begins.
-        -- Treat a negative native elapsed time as the warning phase.
-        local time_ok, elapsed = pcall(function()
+        if not mgr or type(mgr.started) ~= 'boolean' then return 'unknown', 'unavailable' end
+        local stock = stock_schedule() and mgr[duration_field] == duration
+        local mode = stock and 'vanilla' or 'legacy'
+        if not mgr.started then return 'idle', mode end
+
+        -- Read the same CTime and time factor used in both vanilla update()
+        -- implementations. Do not use wall time, predict a future event,
+        -- call lazy manager getters, nor force a weather/World state.
+        local time_ok, delta = pcall(function()
             return game.get_game_time():diffSec(mgr.inited_time)
         end)
-        if time_ok and type(elapsed) == 'number' and elapsed < 0 then return 'warning' end
-        return 'active'
+        if time_ok and finite(delta) then
+            if stock then
+                local factor_ok, factor = pcall(function() return level.get_time_factor() end)
+                if factor_ok and finite(factor) and factor > 0 then
+                    local seconds = math.ceil(delta / factor)
+                    if finite(seconds) then
+                        return seconds < warning_until and 'warning' or 'active', mode, seconds
+                    end
+                end
+            end
+            -- Legacy behavior (also usable when the engine clock is invalid).
+            if delta < 0 then return 'warning', mode end
+        end
+        -- A confirmed started flag is authoritative even with no clock.
+        -- Only the native manager may declare that the event has ended.
+        return 'active', mode
     end)
-    return ok and phase or 'unknown'
+    if not ok then return 'unknown', 'unavailable' end
+    return phase, profile, elapsed
+end
+local function observe_signal(name, provider, instance, duration_field, duration, warning_until)
+    local phase, profile, elapsed = event_phase(provider, instance, duration_field, duration, warning_until)
+    local key = phase .. ':' .. profile
+    if signal_diag[name] ~= key then
+        signal_diag[name] = key
+        pcall(function()
+            printf('[ZoneLink-Signal] %s phase=%s provider=%s elapsed=%s',
+                name, phase, profile, elapsed and tostring(elapsed) or 'n/a')
+        end)
+    end
+    return phase
 end
 local function signal_payload(state)
     if state ~= 'active' then reset_signal(); return 'null' end
     local now = time_global()
     if signal_cache and signal_last and now >= signal_last and now-signal_last < 250 then return signal_cache end
-    local emission = event_phase(function() return surge_manager end, 'SurgeManager')
-    local psi = event_phase(function() return psi_storm_manager end, 'PsiStormManager')
+    -- Native emission impact starts at 47; psi-storm main phase at 40.
+    -- Durations below are profile signatures, not synthetic end timers.
+    local emission = observe_signal('emission', function() return surge_manager end,
+        'SurgeManager', 'surge_time', 222, 47)
+    local psi = observe_signal('psiStorm', function() return psi_storm_manager end,
+        'PsiStormManager', 'psi_storm_duration', 254, 40)
     signal_cache = '{"emission":"'..emission..'","psiStorm":"'..psi..'"}'
     signal_last = now
     return signal_cache

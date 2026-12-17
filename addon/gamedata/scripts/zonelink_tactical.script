@@ -1,6 +1,7 @@
 -- TACTICAL01: native active tasks and registered map spots. No teleport or hidden-object lookup.
 local jobs,cursor,completed,building,last_scan,last_tick,transition_ids
 local atlas_logged
+local bodies_diag
 -- ATLAS02-HF2: compatibility discovery is independent of legacy scans.
 local compat_enabled,compat_scan,compat_known,compat_finished
 local hex={};for i=0,255 do hex[string.char(i)]=string.format('%02x',i) end
@@ -252,10 +253,67 @@ local function capture_patrols(out)
   end
  end
 end
+-- ORIGIN07: stock Anomaly has no Milspec/KillTracker registry. Read the
+-- current level's online stalkers and native corpse-cleanup candidates.
+-- These gray dots exist only in ZoneLink; no native map spot is installed.
+local function log_bodies(message)
+ if message==bodies_diag then return end
+ bodies_diag=message
+ pcall(function()printf('[ZoneLink-Corpses] %s',message)end)
+end
+local function capture_vanilla_bodies(out)
+ local actor=db.actor
+ if not actor or not actor:alive() or not item_device.is_pda_charged(true) then return end
+ local device=safe(function()return actor:item_in_slot(8):section()end)
+ if device~='device_pda_3' then log_bodies('disabled pda='..tostring(device));return end
+ local current=level.name();if not ident(current) then return end
+ local actor_id=safe(function()return actor:id()end)
+ if not id(actor_id) then actor_id=0 end
+ local seen={}
+ local cleanup,stalkers_count,resolved,dead,characters,emitted=0,0,0,0,0,0
+ local function candidate(i)
+  if not id(i) or i==0 or i==actor_id or seen[i] or #out>=4096 then return end
+  seen[i]=true
+  -- Compare numeric IDs only: stock luabind game_object has no operator==.
+  -- Only current-level engine objects, never offline ALife coordinates.
+  local o=safe(function()return level.object_by_id(i)end)
+  if not o then return end
+  resolved=resolved+1
+  if safe(function()return o:alive()end)~=false then return end
+  dead=dead+1
+  if safe(function()return IsStalker(o) or IsMonster(o)end)~=true then return end
+  characters=characters+1
+  local position=safe(function()return vector(o:position())end)
+  if position then
+   emitted=emitted+1
+   out[#out+1]='{"id":'..i..',"spot":"deadbody_location","kind":"corpse","level":'..q(current)..',"position":'..position..',"hintHex":null,"task":null,"icon":null}'
+  end
+ end
+ -- Cleanup candidates include mutants and most stalkers, even those dead on load.
+ local registry=safe(function()return release_body_manager.get_release_body_manager().release_objects_table end)
+ if type(registry)=='table' then
+  for i in pairs(registry) do
+   if cleanup>=4096 or #out>=4096 then break end
+   cleanup=cleanup+1
+   candidate(i)
+  end
+ end
+ -- Story/quest corpses can be excluded from the cleanup list but still online.
+ local stalkers=safe(function()return db.OnlineStalkers end)
+ if type(stalkers)=='table' then
+  for n,i in ipairs(stalkers) do
+   if n>4096 or #out>=4096 then break end
+   stalkers_count=stalkers_count+1
+   candidate(i)
+  end
+ end
+ log_bodies(string.format('provider=vanilla pda=%s level=%s cleanup=%d(%s) stalkers=%d(%s) resolved=%d dead=%d characters=%d emitted=%d',
+  device,current,cleanup,type(registry),stalkers_count,type(stalkers),resolved,dead,characters,emitted))
+end
 local function capture_bodies(out)
  if safe(function()
   return zonelink_capabilities.installed('item_milpda')
- end)==false then return end
+ end)==false then return capture_vanilla_bodies(out) end
  if safe(function()return item_milpda.actor_can_see_killspots()end)~=true then return end
  local registry=safe(function()return ish_kill_tracker.tracked_bodies end)
  if type(registry)~='table' then return end
@@ -277,7 +335,7 @@ local function capture_bodies(out)
   end
  end
 end
-function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil;atlas_logged=nil;compat_enabled,compat_scan,compat_known,compat_finished=nil,nil,nil,nil end
+function reset() jobs,cursor,completed,building,last_scan,last_tick,transition_ids=nil,nil,nil,nil,nil,nil,nil;atlas_logged=nil;bodies_diag=nil;compat_enabled,compat_scan,compat_known,compat_finished=nil,nil,nil,nil end
 local function discover_transitions()
  local ids={};local ok=pcall(function()
   alife():iterate_objects(function(o)

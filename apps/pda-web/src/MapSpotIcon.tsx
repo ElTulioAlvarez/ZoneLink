@@ -89,7 +89,7 @@ function Fallback({marker:m,rotation,color,selected}:{marker:TacticalMarker;rota
    <circle cy="5.5" r="1.15" stroke="none"/>
   </g>;
 
- if(m.kind==='corpse')return m.spot.endsWith('dot')?<circle r="4" fill={color}/>:m.spot.endsWith('skul')?<g fill={color}><circle cy="-2" r="5"/><rect x="-3" y="1" width="6" height="5"/><circle cx="-2" cy="-2" r="1.3" fill="#10160e"/><circle cx="2" cy="-2" r="1.3" fill="#10160e"/></g>:<path d="M-5 -5L5 5M5 -5L-5 5" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>;
+ if(m.kind==='corpse')return (m.spot==='deadbody_location'||m.spot.endsWith('dot'))?<circle r="4" fill={color}/>:m.spot.endsWith('skul')?<g fill={color}><circle cy="-2" r="5"/><rect x="-3" y="1" width="6" height="5"/><circle cx="-2" cy="-2" r="1.3" fill="#10160e"/><circle cx="2" cy="-2" r="1.3" fill="#10160e"/></g>:<path d="M-5 -5L5 5M5 -5L-5 5" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>;
  if(m.kind==='patrol'&&m.spot.startsWith('squadmate_'))return <circle r="4.5" fill={patrolTint(m.spot)??color} stroke={color}/>;
  if(m.kind==='patrol')return <path d="M0 -8L2.4 -2.5L8 -2.5L3.6 1L5.2 7L0 3.5L-5.2 7L-3.6 1L-8 -2.5L-2.4 -2.5Z" fill={patrolTint(m.spot)??color} stroke={color} strokeWidth="1"/>;
  if(m.kind==='object'){

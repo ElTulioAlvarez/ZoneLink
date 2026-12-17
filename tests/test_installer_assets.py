@@ -71,7 +71,7 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.dest.exists());self.assertEqual(self.ml.read_bytes(),self.raw)
     def test_profile_traversal(self):
         with self.assertRaises(ValueError):z.validate(self.app,self.game,self.mo2,'../Other')
-    def test_real_extractors_with_synthetic_dds(self):
+    def synthetic_dds(self):
         tools=self.app/'tools/extractor';tools.mkdir(parents=True)
         for name in ('prepare_cartographer.py','prepare_atlas.py','prepare_mobile_maps.py','prepare_portraits.py'):shutil.copyfile(ROOT/'tools'/name,tools/name)
         base=self.game/'gamedata'; (base/'configs/ui/textures_descr').mkdir(parents=True);(base/'textures/maps').mkdir(parents=True);(base/'textures/ui').mkdir()
@@ -86,8 +86,84 @@ class InstallTests(unittest.TestCase):
         (base/'configs/ui/textures_descr/test.xml').write_text('<w><file name="ui/iconsNpc"><texture id="ui_npc_test" x="0" y="0" width="32" height="32"/></file></w>')
         # On Windows case-insensitive DDS works; use lowercase on Linux fixture too.
         (base/'textures/ui/iconsNpc.dds').rename(base/'textures/ui/iconsnpc.dds')
+    def test_real_extractors_with_synthetic_dds(self):
+        self.synthetic_dds()
         self.install(z.extract)
         stats=json.loads((self.app/'config/install-receipt.json').read_text())['assets'];self.assertEqual(stats,{'maps':3,'unavailable':0,'icons':1})
         self.assertTrue((self.app/'data/maps/atlas/lod/registry.json').is_file())
         self.assertFalse((self.app/'research').exists())
+    def standalone(self, extractor=None):
+        (self.game/'bin/AnomalyDX11AVX.exe').touch()
+        (self.game/'bin/AnomalyDX12AVX.exe').unlink(missing_ok=True)
+        z.install_standalone(self.app,self.game,True,self.log,extractor or self.fixture)
+
+    def test_standalone_requires_neither_mo2_nor_dx12(self):
+        shutil.rmtree(self.mo2)
+        dest=self.game/'gamedata/scripts'; dest.mkdir(parents=True)
+        native=dest/'xr_motivator.script'; native.write_bytes(b'untouched native script')
+        self.standalone()
+        self.assertEqual({p.name for p in dest.iterdir()},z.SCRIPTS|{native.name})
+        self.assertIn('zonelink_capabilities.script',z.SCRIPTS); self.assertEqual(len(z.SCRIPTS),8)
+        self.assertEqual(native.read_bytes(),b'untouched native script')
+        rec=json.loads((self.app/'config/install-receipt.json').read_text())
+        self.assertEqual(rec['mode'],'standalone'); self.assertEqual(rec['game'],str(self.game))
+        self.assertEqual(set(rec['addonHashes']),{'gamedata/scripts/'+n for n in z.SCRIPTS})
+        self.assertEqual(json.loads((self.app/'config/settings.json').read_text()),
+                         {'schema':1,'appData':str(self.game/'appdata'),'lanIP':None,'commands':True})
+        self.assertFalse(self.mo2.exists())
+
+    def test_standalone_refuses_development_and_existing_addons(self):
+        dest=self.game/'gamedata/scripts'; dest.mkdir(parents=True)
+        for name in ('zonelink_data_link.script','ZoneLink_Origin_Probe.SCRIPT'):
+            with self.subTest(name=name):
+                old=dest/name;old.write_bytes(b'original')
+                with self.assertRaises(ValueError):self.standalone()
+                self.assertEqual(old.read_bytes(),b'original');old.unlink()
+        self.assertFalse((self.app/'data/maps').exists())
+
+    def test_standalone_refuses_missing_capabilities(self):
+        (self.app/'addon'/z.MOD/'gamedata/scripts/zonelink_capabilities.script').unlink()
+        with self.assertRaises(ValueError): self.standalone()
+        self.assertFalse((self.game/'gamedata/scripts').exists())
+
+    def test_standalone_refuses_conflict_during_extraction(self):
+        def race(*args):
+            out=self.fixture(*args)
+            dest=self.game/'gamedata/scripts';dest.mkdir(parents=True)
+            (dest/'zonelink_data_link.script').write_bytes(b'new external file')
+            return out
+        with self.assertRaises(ValueError):self.standalone(race)
+        self.assertEqual((self.game/'gamedata/scripts/zonelink_data_link.script').read_bytes(),b'new external file')
+        self.assertFalse((self.app/'config/settings.json').exists())
+
+    def test_standalone_extraction_failure(self):
+        def fail(*args):raise RuntimeError('extractor failed')
+        with self.assertRaises(RuntimeError):self.standalone(fail)
+        self.assertFalse((self.game/'gamedata/scripts').exists())
+        self.assertFalse((self.app/'data/maps').exists())
+
+    def test_standalone_rollback_preserves_non_zonelink_files(self):
+        dest=self.game/'gamedata/scripts';dest.mkdir(parents=True)
+        native=dest/'other.script';native.write_bytes(b'keep')
+        original=z.atomic
+        def fail(path,data):
+            if path.name=='install-receipt.json':raise OSError('simulated receipt failure')
+            return original(path,data)
+        with patch.object(z,'atomic',fail),self.assertRaises(OSError): self.standalone()
+        self.assertEqual(list(dest.iterdir()),[native]);self.assertEqual(native.read_bytes(),b'keep')
+        self.assertFalse((self.app/'data/maps').exists())
+        self.assertFalse((self.app/'config/settings.json').exists())
+        self.assertFalse((self.app/'config/install-receipt.json').exists())
+
+    def test_standalone_app_cannot_be_in_game_root(self):
+        (self.game/'bin/AnomalyDX11AVX.exe').touch()
+        with self.assertRaises(ValueError):z.validate_standalone(self.game/'ZoneLink',self.game)
+
+    def test_standalone_actual_extractors_without_mo2(self):
+        self.synthetic_dds();shutil.rmtree(self.mo2)
+        self.standalone(z.extract)
+        rec=json.loads((self.app/'config/install-receipt.json').read_text())
+        self.assertEqual(rec['assets'],{'maps':3,'unavailable':0,'icons':1})
+        self.assertTrue((self.app/'data/maps/atlas/lod/registry.json').is_file())
+        self.assertFalse(self.mo2.exists())
 if __name__=='__main__': unittest.main(verbosity=2)

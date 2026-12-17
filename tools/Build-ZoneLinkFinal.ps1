@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$BuildRoot,
     [string]$Python = 'python',
     [string]$ISCC,
-    [string]$PillowVersion
+    [string]$PillowVersion,
+    [ValidateSet('Gamma','Anomaly')][string]$Target = 'Gamma'
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -23,13 +24,13 @@ $RepoPrefix = $Root.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
 if ($BuildRoot -eq $Root -or $BuildRoot.StartsWith($RepoPrefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Build outside the repository.' }
 if (!(Test-Path -LiteralPath $AppData -PathType Container)) { throw 'Invalid Anomaly appdata.' }
 New-Item -ItemType Directory -Path $BuildRoot -Force | Out-Null
-$Run = Join-Path $BuildRoot ("1.0.0-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$Run = Join-Path $BuildRoot ("1.0.0-" + $Target.ToLowerInvariant() + "-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $Run | Out-Null
 $Runtimes = Join-Path $BuildRoot 'runtimes'
 $Portable = Join-Path $Run 'portable'
 $Launcher = Join-Path $Run 'launcher'
 $Output = Join-Path $Run 'installer'
-Write-Host "[SOURCE] $Commit" -ForegroundColor Cyan
+Write-Host "[SOURCE] $Commit ($Target)" -ForegroundColor Cyan
 Run-Native 'npm' @('ci')
 Run-Native 'npm' @('run','typecheck')
 Run-Native 'npm' @('test')
@@ -56,14 +57,15 @@ Copy-Item -LiteralPath $Exe -Destination $Portable
 Get-ChildItem -LiteralPath $Launcher -File | Where-Object { $_.Name -match 'license|notice' } | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $Portable ('licenses\dotnet-' + $_.Name))
 }
-$Params = @{Portable=$Portable;NodeZip=$NodeZip;PythonZip=$PythonZip;Output=$Output;Python=$Python}
+$Params = @{Portable=$Portable;NodeZip=$NodeZip;PythonZip=$PythonZip;Output=$Output;Python=$Python;Target=$Target}
 if ($ISCC) { $Params.ISCC = $ISCC }
 if ($PillowVersion) { $Params.PillowVersion = $PillowVersion }
 & "$PSScriptRoot\Build-ZoneLinkInstaller.ps1" @Params
-$Setup = Join-Path $Output 'ZoneLink-Setup-1.0.0-x64.exe'
+$SetupName = if ($Target -eq 'Anomaly') {'ZoneLink-Anomaly-Setup-1.0.0-x64.exe'} else {'ZoneLink-Setup-1.0.0-x64.exe'}
+$Setup = Join-Path $Output $SetupName
 $Hash = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
-"$Hash  ZoneLink-Setup-1.0.0-x64.exe" | Set-Content -LiteralPath (Join-Path $Output 'SHA256SUMS.txt') -Encoding ascii
-$Receipt = [ordered]@{version='1.0.0';sourceCommit=$Commit;installerSha256=$Hash;bytes=(Get-Item -LiteralPath $Setup).Length;builtUtc=[DateTime]::UtcNow.ToString('o');validationPending=$true}
+"$Hash  $SetupName" | Set-Content -LiteralPath (Join-Path $Output 'SHA256SUMS.txt') -Encoding ascii
+$Receipt = [ordered]@{version='1.0.0';target=$Target;sourceCommit=$Commit;installerSha256=$Hash;bytes=(Get-Item -LiteralPath $Setup).Length;builtUtc=[DateTime]::UtcNow.ToString('o');validationPending=$true}
 $Receipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'build-receipt.json') -Encoding utf8
 Write-Host "[BUILT] $Setup" -ForegroundColor Green
 Write-Host "[SHA256] $Hash"
