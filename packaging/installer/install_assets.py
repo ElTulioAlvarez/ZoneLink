@@ -52,7 +52,8 @@ def validate(app, game, mo2, profile):
     if not profile or profile in ('.','..') or re.search(r'[\\/:*?"<>|]',profile): raise ValueError('Invalid profile name')
     if not (mo2/'ModOrganizer.exe').is_file() or not (mo2/'mods').is_dir(): raise ValueError('Portable MO2 directory required')
     if not (game/'appdata').is_dir() or not (game/'db').is_dir() or not (game/'tools/converter.exe').is_file(): raise ValueError('Anomaly appdata, db and tools/converter.exe required')
-    if not (game/'bin/AnomalyDX12AVX.exe').is_file(): raise ValueError('Validated neXt-Ray DX12-AVX executable not found (manual engine verification also required)')
+    if not any((game/'bin'/name).is_file() for name in ('AnomalyDX11AVX.exe', 'AnomalyDX12AVX.exe')):
+        raise ValueError(f"Expected AnomalyDX11AVX.exe or AnomalyDX12AVX.exe in {game/'bin'}")
     ml=mo2/'profiles'/profile/'modlist.txt'; dest=mo2/'mods'/MOD
     if not ml.is_file() or not within(ml.resolve(),(mo2/'profiles').resolve()): raise ValueError('Selected MO2 profile does not exist')
     if dest.exists(): raise ValueError('Production addon already exists. Back it up outside mods before a fresh install.')

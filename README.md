@@ -48,7 +48,7 @@ Evolution was insufficient. We compiled our own.
 
 - Windows x64.
 - S.T.A.L.K.E.R. Anomaly with GAMMA 0.9.5 RC3.
-- neXt-Ray engine (required; 0.2.2 used during development validation).
+- neXt-Ray engine (required, tested with 0.2.2). The GAMMA installer accepts either `AnomalyDX11AVX.exe` or `AnomalyDX12AVX.exe` in Anomaly's `bin` folder. Keep your usual renderer. You only need one executable.
 - Mod Organizer 2 (portable GAMMA installation).
 - A modern web browser.
 
