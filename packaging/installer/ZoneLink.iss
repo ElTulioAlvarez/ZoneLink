@@ -80,6 +80,12 @@ begin
   OptionsPage.Values[1] := True;
 end;
 
+function HasSupportedAVX(GameRoot: String): Boolean;
+begin
+  Result := FileExists(GameRoot+'\bin\AnomalyDX11AVX.exe') or
+            FileExists(GameRoot+'\bin\AnomalyDX12AVX.exe');
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var M, G, P, Sel: String;
 begin
@@ -88,10 +94,18 @@ begin
     G := RemoveBackslash(PathsPage.Values[0]);
     M := RemoveBackslash(PathsPage.Values[1]);
     if (not DirExists(G+'\appdata')) or (not DirExists(G+'\db')) or
-       (not FileExists(G+'\tools\converter.exe')) or (not FileExists(G+'\bin\AnomalyDX12AVX.exe')) or
-       (not FileExists(M+'\ModOrganizer.exe')) or (not DirExists(M+'\mods')) or (not DirExists(M+'\profiles')) then begin
-      MsgBox(T('Invalid installation folders. Check Anomaly, DX12-AVX and portable MO2.',
-        'Carpetas invalidas. Comprueba Anomaly, DX12-AVX y MO2 portable.'), mbError, MB_OK); Exit;
+       (not FileExists(G+'\tools\converter.exe')) then begin
+      MsgBox(T('Select the Anomaly folder containing appdata, db and tools\converter.exe.',
+        'Selecciona la carpeta de Anomaly que contiene appdata, db y tools\converter.exe.'), mbError, MB_OK); Exit;
+    end;
+    if not HasSupportedAVX(G) then begin
+      MsgBox(T('Anomaly\bin must contain AnomalyDX11AVX.exe or AnomalyDX12AVX.exe. Either one is enough.',
+        'En Anomaly\bin debe estar AnomalyDX11AVX.exe o AnomalyDX12AVX.exe. Basta con uno de los dos.'), mbError, MB_OK); Exit;
+    end;
+    if (not FileExists(M+'\ModOrganizer.exe')) or (not DirExists(M+'\mods')) or
+       (not DirExists(M+'\profiles')) then begin
+      MsgBox(T('Select the portable MO2 folder containing ModOrganizer.exe, mods and profiles.',
+        'Selecciona la carpeta de MO2 portable que contiene ModOrganizer.exe, mods y profiles.'), mbError, MB_OK); Exit;
     end;
     if LastMO2 <> M then begin
       Sel := GetIniString('General','selected_profile','',M+'\ModOrganizer.ini');

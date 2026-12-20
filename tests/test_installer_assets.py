@@ -35,6 +35,27 @@ class InstallTests(unittest.TestCase):
     def test_old_addon_and_traversal_rejected(self):
         for raw in (b'+ZoneLink - Data Link Diagnostics\n',b'+../outside\n',b'+ZoneLink - AntimatterMX\n-ZoneLink - AntimatterMX\n'):
             with self.subTest(raw=raw), self.assertRaises(ValueError):z.modlist_update(raw)
+    def test_dx11_avx_only(self):
+        (self.game/'bin/AnomalyDX12AVX.exe').unlink()
+        dx11=self.game/'bin/AnomalyDX11AVX.exe'
+        dx11.write_bytes(b'unchanged')
+        self.install()
+        self.assertEqual(dx11.read_bytes(), b'unchanged')
+        self.assertFalse((self.game/'bin/AnomalyDX12AVX.exe').exists())
+        self.assertEqual(self.ml.read_bytes(),z.modlist_update(self.raw))
+    def test_both_avx_executables(self):
+        (self.game/'bin/AnomalyDX11AVX.exe').touch()
+        self.install()
+        self.assertTrue(self.dest.is_dir())
+    def test_missing_avx_rejected_before_profile_changes(self):
+        (self.game/'bin/AnomalyDX12AVX.exe').unlink()
+        (self.game/'bin/AnomalyDX11.exe').touch()
+        (self.game/'bin/AnomalyDX11AVX.exe').mkdir()
+        with self.assertRaisesRegex(ValueError,r'AnomalyDX11AVX\.exe or AnomalyDX12AVX\.exe'):
+            self.install()
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(self.ml.read_bytes(),self.raw)
+        self.assertFalse((self.app/'config').exists())
     def test_success_profile_settings_receipt(self):
         self.install();self.assertEqual(self.ml.read_bytes(),z.modlist_update(self.raw));self.assertEqual(self.other.read_bytes(),b'+Other Mod\n')
         self.assertEqual({p.name for p in (self.dest/'gamedata/scripts').iterdir()},z.SCRIPTS)
